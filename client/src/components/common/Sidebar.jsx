@@ -1,9 +1,6 @@
-import { useEffect } from "react"
+import { NavLink } from "react-router-dom"
 
-import {
-  NavLink,
-  useLocation,
-} from "react-router-dom"
+
 
 import {
   FiActivity,
@@ -83,19 +80,8 @@ const insightsMenu = [
 function Sidebar({
   closeSidebar,
 }) {
-  const location =
-    useLocation()
+  
 
- useEffect(() => {
-
-  if (closeSidebar) {
-    closeSidebar()
-  }
-
-}, [
-  location.pathname,
-  closeSidebar
-])
   const renderMenuItem = (item) => {
 
   const Icon = item.icon
