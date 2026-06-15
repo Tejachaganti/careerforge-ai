@@ -96,7 +96,7 @@ const userName =
 
         {/* Header */}
 
-      <header className="sticky top-0 z-30 flex items-center gap-2 justify-between border-b border-slate-200 bg-white px-3 lg:px-8 py-4 shadow-sm overflow-hidden">
+     <header className="sticky top-0 z-30 flex items-center gap-2 justify-between border-b border-slate-200 bg-white px-3 lg:px-8 py-4 shadow-sm overflow-hidden lg:overflow-visible">
 <button
   onClick={() =>
     setSidebarOpen(true)
@@ -118,7 +118,7 @@ const userName =
 
           {/* Profile */}
 
-         <div className="relative ml-auto flex items-center gap-4">
+        <div className="relative ml-auto flex items-center gap-4 z-[100]">
 
             <button
               onClick={() =>
