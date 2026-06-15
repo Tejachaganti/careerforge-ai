@@ -164,7 +164,14 @@ const userName =
 
             {showProfileMenu && (
 
-              <div className="fixed right-4 top-20 z-[9999] w-56 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
+             <div
+  className="
+    fixed right-4 top-20 z-[9999]
+    lg:absolute lg:right-0 lg:top-14 lg:z-50
+    w-56 rounded-2xl border border-slate-200
+    bg-white p-2 shadow-xl
+  "
+>
 
                 <button
                   onClick={() => {
