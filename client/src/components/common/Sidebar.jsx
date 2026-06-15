@@ -1,4 +1,9 @@
-import { NavLink } from "react-router-dom"
+import { useEffect } from "react"
+
+import {
+  NavLink,
+  useLocation,
+} from "react-router-dom"
 
 import {
   FiActivity,
@@ -73,7 +78,25 @@ const insightsMenu = [
   },
 ]
 
-const renderMenuItem = (item) => {
+
+
+function Sidebar({
+  closeSidebar,
+}) {
+  const location =
+    useLocation()
+
+ useEffect(() => {
+
+  if (closeSidebar) {
+    closeSidebar()
+  }
+
+}, [
+  location.pathname,
+  closeSidebar
+])
+  const renderMenuItem = (item) => {
 
   const Icon = item.icon
 
@@ -82,14 +105,15 @@ const renderMenuItem = (item) => {
     <NavLink
       key={item.path}
       to={item.path}
-     className={({ isActive }) =>
-  `flex items-center gap-4 rounded-2xl px-4 py-3 text-sm font-bold transition-all duration-300 ${
-    isActive
-      ? "bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-lg"
-      : "text-slate-200 hover:bg-slate-800 hover:text-white"
-  }`
-
-        
+      onClick={() =>
+        closeSidebar?.()
+      }
+      className={({ isActive }) =>
+        `flex items-center gap-4 rounded-2xl px-4 py-3 text-sm font-bold transition-all duration-300 ${
+          isActive
+            ? "bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-lg"
+            : "text-slate-200 hover:bg-slate-800 hover:text-white"
+        }`
       }
     >
 
@@ -101,12 +125,8 @@ const renderMenuItem = (item) => {
 
   )
 }
-
-function Sidebar({
-  closeSidebar,
-}) {
   return (
-    <aside className="sticky top-0 z-40 flex flex-col overflow-y-auto border-r border-slate-200 bg-slate-950 text-white px-5 py-6 shadow-xl lg:fixed lg:left-0 lg:h-screen lg:w-[240px]">
+   <aside className="z-40 flex h-screen flex-col overflow-y-auto border-r border-slate-200 bg-slate-950 text-white px-5 py-6 shadow-xl lg:fixed lg:left-0 lg:w-[240px]">
 
       <div>
 
