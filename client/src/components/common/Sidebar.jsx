@@ -102,13 +102,18 @@ const renderMenuItem = (item) => {
   )
 }
 
-function Sidebar() {
+function Sidebar({
+  closeSidebar,
+}) {
   return (
     <aside className="sticky top-0 z-40 flex flex-col overflow-y-auto border-r border-slate-200 bg-slate-950 text-white px-5 py-6 shadow-xl lg:fixed lg:left-0 lg:h-screen lg:w-[240px]">
 
       <div>
 
         <NavLink
+  onClick={() =>
+    closeSidebar?.()
+  }
           to="/dashboard"
           className="block"
         >

@@ -13,6 +13,9 @@ function MainLayout() {
   const navigate =
     useNavigate()
 
+const [sidebarOpen, setSidebarOpen] =
+  useState(false)
+
   const [
   showProfileMenu,
   setShowProfileMenu,
@@ -65,31 +68,57 @@ const userName =
   return (
 
     <div className="min-h-screen bg-slate-100">
+      {sidebarOpen && (
+  <>
+    <div
+      className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+      onClick={() =>
+        setSidebarOpen(false)
+      }
+    />
 
-      <Sidebar />
+    <div className="fixed left-0 top-0 z-50 h-screen w-[240px] lg:hidden">
+      <Sidebar
+        closeSidebar={() =>
+          setSidebarOpen(false)
+        }
+      />
+    </div>
+  </>
+)}
+
+      {/* Desktop Sidebar */}
+<div className="hidden lg:block">
+  <Sidebar />
+</div>
 
       <div className="lg:ml-[240px]">
 
         {/* Header */}
 
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-8 py-4 shadow-sm">
+       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-4 lg:px-8 py-4 shadow-sm">
+<button
+  onClick={() =>
+    setSidebarOpen(true)
+  }
+  className="mr-4 rounded-lg p-2 text-2xl lg:hidden"
+>
+  ☰
+</button>
+         <div className="flex flex-col">
+  <h1 className="text-xl font-bold text-slate-900">
+    CareerForge AI
+  </h1>
 
-          <div>
-
-            <h1 className="text-xl font-bold text-slate-900">
-              CareerForge AI
-            </h1>
-
-            <p className="text-sm text-slate-500">
-              AI Career Operating System
-            </p>
-
-          </div>
+  <p className="text-sm text-slate-500">
+    AI Career Operating System
+  </p>
+</div>
            
 
           {/* Profile */}
 
-          <div className="ml-auto flex items-center gap-4">
+         <div className="relative ml-auto flex items-center gap-4">
 
             <button
               onClick={() =>
