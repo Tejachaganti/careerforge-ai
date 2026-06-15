@@ -30,6 +30,9 @@ function AIAssistantV3() {
 
   const [chatHistory, setChatHistory] =
     useState([])
+  const [mobileChatsOpen,
+  setMobileChatsOpen] =
+  useState(false)
   const [editingChatId,setEditingChatId] =
     useState(null)
   const [feedback,setFeedback] =
@@ -473,8 +476,8 @@ const response =
       <div className="hidden lg:block w-72 border-r border-slate-200 bg-slate-50">
                 <div className="p-4">
 
-          <button
-            onClick={createNewChat}
+        <button
+  onClick={createNewChat}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-3 text-white hover:bg-slate-800"
           >
 
@@ -601,6 +604,80 @@ chat.id ? (
 
       </div>
 
+{/* MOBILE CHATS DRAWER */}
+
+{mobileChatsOpen && (
+
+  <>
+    <div
+      className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+      onClick={() =>
+        setMobileChatsOpen(false)
+      }
+    />
+
+    <div className="fixed left-0 top-0 z-50 h-screen w-72 bg-white border-r border-slate-200 lg:hidden">
+
+      <div className="p-4">
+
+        <button
+  onClick={() => {
+    createNewChat()
+    setMobileChatsOpen(false)
+  }}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-3 text-white"
+        >
+          <FiPlus />
+          New Chat
+        </button>
+
+      </div>
+
+      <div className="px-3">
+
+        <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+
+          Recent Chats
+
+        </p>
+
+        <div className="space-y-2">
+
+          {chatHistory.map(
+            (chat) => (
+
+              <button
+                key={chat.id}
+                onClick={() => {
+
+                  setMessages(
+                    chat.messages
+                  )
+
+                  setMobileChatsOpen(
+                    false
+                  )
+
+                }}
+                className="w-full rounded-xl bg-slate-50 px-3 py-3 text-left text-sm"
+              >
+
+                {chat.title}
+
+              </button>
+
+            )
+          )}
+
+        </div>
+
+      </div>
+
+    </div>
+
+  </>
+
+)}
       {/* RIGHT PANEL */}
 
       <div className="flex flex-1 flex-col">
@@ -611,6 +688,14 @@ chat.id ? (
         <div className="border-b border-slate-200 px-4 lg:px-8 py-5">
 
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <button
+  onClick={() =>
+    setMobileChatsOpen(true)
+  }
+  className="mb-3 flex items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-sm lg:hidden"
+>
+  ☰ Chats
+</button>
 
             <div>
 
@@ -635,7 +720,7 @@ chat.id ? (
                   e.target.value
                 )
               }
-              className="rounded-xl border border-slate-300 px-4 py-2 text-sm"
+              className="w-full lg:w-auto rounded-xl border border-slate-300 px-4 py-2 text-sm"
             >
 
               <option>
@@ -799,7 +884,7 @@ chat.id ? (
                         {message.role ===
   "assistant" && (
 
-  <div className="mt-2 flex items-center gap-2 border-t pt-2">
+ <div className="mt-2 flex flex-wrap items-center gap-2 border-t pt-2">
 
     {/* LIKE */}
 
@@ -1030,7 +1115,7 @@ chat.id ? (
                 onClick={() =>
                   sendMessage()
                 }
-                className="rounded-2xl bg-slate-950 p-4 text-white hover:bg-slate-800 disabled:opacity-50"
+                className="rounded-2xl bg-slate-950 p-3 lg:p-4 text-white hover:bg-slate-800 disabled:opacity-50"
               >
 
                 <FiSend className="h-5 w-5" />
