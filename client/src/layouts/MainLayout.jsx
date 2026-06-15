@@ -96,7 +96,7 @@ const userName =
 
         {/* Header */}
 
-      <header className="sticky top-0 z-30 flex items-center gap-2 justify-between border-b border-slate-200 bg-white px-3 lg:px-8 py-4 shadow-sm overflow-hidden">
+      <header className="sticky top-0 z-30 flex items-center gap-2 justify-between border-b border-slate-200 bg-white px-3 lg:px-8 py-4 shadow-sm">
 <button
   onClick={() =>
     setSidebarOpen(true)
@@ -146,17 +146,15 @@ const userName =
   </div>
 
 )}
-             <div className="hidden sm:block text-left">
+            <div className="text-left">
+  <p className="font-semibold text-slate-900 text-sm">
+    {displayName}
+  </p>
 
-                <p className="font-semibold text-slate-900">
-                  {displayName}
-                </p>
-
-                <p className="text-xs text-slate-500">
-                  CareerForge User
-                </p>
-
-              </div>
+  <p className="hidden sm:block text-xs text-slate-500">
+    CareerForge User
+  </p>
+</div>
 
               <span className="text-slate-400">
                 ▼
