@@ -466,11 +466,11 @@ const response =
   
   return (
 
-    <div className="flex h-[88vh] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+    <div className="flex flex-col lg:flex-row h-[88vh] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
 
       {/* LEFT SIDEBAR */}
 
-      <div className="w-72 border-r border-slate-200 bg-slate-50">
+      <div className="hidden lg:block w-72 border-r border-slate-200 bg-slate-50">
                 <div className="p-4">
 
           <button
@@ -604,16 +604,17 @@ chat.id ? (
       {/* RIGHT PANEL */}
 
       <div className="flex flex-1 flex-col">
+       
 
         {/* HEADER */}
 
-        <div className="border-b border-slate-200 px-8 py-5">
+        <div className="border-b border-slate-200 px-4 lg:px-8 py-5">
 
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
 
             <div>
 
-              <h1 className="text-2xl font-bold text-slate-900">
+              <h1 className="text-xl lg:text-2xl font-bold text-slate-900">
 
                 AI Assistant
 
@@ -673,21 +674,21 @@ chat.id ? (
 
         {/* MAIN CONTENT */}
 
-        <div className="flex-1 overflow-y-auto px-8 py-8">
+        <div className="flex-1 overflow-y-auto px-4 lg:px-8 py-6">
 
           {messages.length === 0 && (
 
-            <div className="mx-auto max-w-5xl">
+           <div className="mx-auto w-full max-w-5xl">
 
               <div className="mb-12 text-center">
 
-                <h2 className="text-4xl font-bold text-slate-900">
+               <h2 className="text-3xl lg:text-4xl font-bold text-slate-900">
 
                   🚀 Welcome to CareerForge AI
 
                 </h2>
 
-                <p className="mt-4 text-lg text-slate-500">
+                <p className="mt-4 text-base lg:text-lg text-slate-500">
 
                   Your intelligent AI assistant for coding,
                   learning, careers, writing and research.
@@ -753,7 +754,7 @@ chat.id ? (
                   >
 
                     <div
-                      className={`group max-w-[75%] rounded-3xl px-5 py-4 shadow-sm ${
+                      className={`group max-w-[95%] lg:max-w-[75%] rounded-3xl px-5 py-4 shadow-sm ${
                         message.role ===
                         "user"
                           ? "bg-slate-950 text-white"
@@ -941,7 +942,7 @@ chat.id ? (
 
         {/* INPUT AREA */}
 
-        <div className="border-t border-slate-200 bg-white px-8 py-5">
+        <div className="border-t border-slate-200 bg-white px-3 lg:px-8 py-4">
 
           <div className="mx-auto max-w-4xl">
 
@@ -958,7 +959,7 @@ chat.id ? (
             )}
             
 
-            <div className="flex items-center gap-3 rounded-[28px] border border-slate-300 bg-white p-3 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2 rounded-[28px] border border-slate-300 bg-white p-3 shadow-sm">
 
               {/* FILE */}
 
@@ -1018,7 +1019,7 @@ chat.id ? (
 
                 }}
                 placeholder={`Message CareerForge AI (${mode})...`}
-                className="max-h-40 flex-1 resize-none border-none bg-transparent px-3 py-2 outline-none"
+                className="min-w-0 flex-1 max-h-40 resize-none border-none bg-transparent px-3 py-2 outline-none"
               />
 
               {/* SEND */}
