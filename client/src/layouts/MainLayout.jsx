@@ -67,7 +67,7 @@ const userName =
 
   return (
 
-    <div className="min-h-screen bg-slate-100">
+    <div className="min-h-screen bg-slate-100 overflow-x-hidden">
       {sidebarOpen && (
   <>
     <div
@@ -96,7 +96,7 @@ const userName =
 
         {/* Header */}
 
-       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-4 lg:px-8 py-4 shadow-sm">
+      <header className="sticky top-0 z-30 flex items-center gap-2 justify-between border-b border-slate-200 bg-white px-3 lg:px-8 py-4 shadow-sm overflow-hidden">
 <button
   onClick={() =>
     setSidebarOpen(true)
@@ -110,9 +110,9 @@ const userName =
     CareerForge AI
   </h1>
 
-  <p className="text-sm text-slate-500">
-    AI Career Operating System
-  </p>
+  <p className="hidden md:block text-sm text-slate-500">
+  AI Career Operating System
+</p>
 </div>
            
 
@@ -126,7 +126,7 @@ const userName =
                   !showProfileMenu
                 )
               }
-              className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 transition hover:bg-slate-50"
+              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 lg:px-4 py-2 transition hover:bg-slate-50"
             >
 
               {profileImage ? (
@@ -146,7 +146,7 @@ const userName =
   </div>
 
 )}
-              <div className="text-left">
+             <div className="hidden sm:block text-left">
 
                 <p className="font-semibold text-slate-900">
                   {displayName}
@@ -225,7 +225,7 @@ const userName =
 
         <main>
 
-          <div className="mx-auto max-w-7xl px-6 py-6">
+          <div className="mx-auto max-w-7xl px-3 lg:px-6 py-6 overflow-x-hidden">
 
             <Outlet />
 

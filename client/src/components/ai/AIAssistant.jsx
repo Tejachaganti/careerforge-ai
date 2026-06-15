@@ -466,7 +466,7 @@ const response =
   
   return (
 
-    <div className="flex flex-col lg:flex-row h-[88vh] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+    <div className="flex flex-col lg:flex-row min-h-[88vh] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
 
       {/* LEFT SIDEBAR */}
 
@@ -678,7 +678,7 @@ chat.id ? (
 
           {messages.length === 0 && (
 
-           <div className="mx-auto w-full max-w-5xl">
+           <div className="w-full lg:mx-auto lg:max-w-5xl">
 
               <div className="mb-12 text-center">
 
@@ -735,8 +735,7 @@ chat.id ? (
 
           {messages.length > 0 && (
 
-            <div className="mx-auto max-w-4xl space-y-6">
-
+            <div className="w-full lg:mx-auto lg:max-w-4xl space-y-6">
                           {messages.map(
                 (
                   message,
