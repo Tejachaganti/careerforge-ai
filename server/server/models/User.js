@@ -1,4 +1,4 @@
-const mongoose = require('mongoose')
+const mongoose = require("mongoose");
 
 const userSchema = new mongoose.Schema(
   {
@@ -20,10 +20,18 @@ const userSchema = new mongoose.Schema(
       required: true,
       minlength: 6,
     },
+    passwordResetToken: {
+      type: String,
+    },
+    passwordResetExpires: {
+      type: Date,
+    },
   },
   {
     timestamps: true,
-  },
-)
+  }
+);
 
-module.exports = mongoose.model('User', userSchema)
+const User = mongoose.model("User", userSchema);
+
+module.exports = User;
