@@ -4,6 +4,7 @@ node_modules/
 
 # Environment files
 .env
+.env.example
 .env.*
 
 # Build folders
@@ -18,3 +19,5 @@ coverage/
 
 # Logs
 *.log
+.vercel
+.env*
