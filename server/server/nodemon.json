@@ -1,0 +1,20 @@
+{
+  "watch": [
+    "controllers",
+    "middleware",
+    "models",
+    "routes",
+    "services",
+    "agent",
+    "workflows",
+    "index.js"
+  ],
+  "ignore": [
+    "test/**",
+    "node_modules/**",
+    "storage/**",
+    "*.log"
+  ],
+  "ext": "js,json"
+}
+

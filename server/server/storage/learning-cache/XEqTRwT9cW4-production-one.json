@@ -1,0 +1,13 @@
+{
+  "videoId": "XEqTRwT9cW4-production-one",
+  "sections": {
+    "0": {
+      "sectionIndex": 0,
+      "sectionNumber": 1,
+      "startTime": "00:00:00",
+      "endTime": "00:13:16",
+      "summary": "MAIN TOPIC:\nDevelopment test summary for section 1 of 1.\n\nKEY CONCEPTS:\n- Section contains transcript content from 00:00:00 to 00:13:16.\n- Mock mode is being used to validate the complete CareerForge learning pipeline.\n- The original transcript content is preserved for pipeline testing.\n\nIMPORTANT EXPLANATIONS:\n- This summary was generated locally and did not use OpenRouter.\n- Production AI summarization will replace this mock output.\n\nEXAMPLES:\n- Transcript preview: అందరికీ నమస్కారం వెల్కమ్ బ్యాక్ టు వంశి భవాని ద కంప్లీట్ ఎస్క్యూఎల్ సిరీస్ కి స్వాగతం. ఫస్ట్ ఆఫ్ ఆల్ బిగ్ షౌట్అట్ టు ఆడియన్ స్కూల్ ద స్పాన్సర్స్ ఆఫ్ దిస్ సిరీస్ వీళ్ళకి 600 కి పైగా హైరింగ్ పార్ట్నర్స్ ఉన్నారంట. మీకు కనుక డేటా సైన్స్ లో ఇంట్రెస్ట్ ఉంటే యు కెన్ డెఫినెట్లీ చెక్ అవుట్ దేర్ కోర్సెస్ లింక్ డిస్క్రిప్షన్ లో ఉంది. అండ్ ఒకవేళ మీకు ఈ బ్రాండ్ గురించి ఏమైనా క్వశ్న్స్ ఉంటే లెట్ మీ నో ఇన్ ద కామెంట్స్ అండ్ ఆ క్వశన్స్ ని డైరెక్ట్ గా సిరీస్ ఎండ్ లో వాళ్ళ టీం్ తోనే బ్లెంట్ గా అడుగుతాను. లెట్స్ గెట్ స్టార్టెడ్ సో ఫస్ట్లీ డేటా అంటే ఏంటి? ఎనీ కైండ్ ఆఫ్ ఇన్ఫర్మేషన్ ఈస్ యక్చులీ డేటా అండ్ ఆ విధంగా చూసుకుంటే మనం డీల్ చేసే ప్రతి విషయం కూడా డేటానే ఇప్పుడు మీ నేమ్ ఉంది దట్స్ ద ఇన్ఫర్మేషన్ కాబట్టి ఇట్ ఈ...\n\nPRACTICAL POINTS:\n- Section indexing and timing information are preserved.\n- Section caching can be tested without consuming AI credits.\n\nSECTION TAKEAWAY:\nSection 1 was successfully processed in local mock mode."
+    }
+  },
+  "finalSummary": null
+}

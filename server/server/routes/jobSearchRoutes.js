@@ -1,10 +1,41 @@
-const express = require("express")
+"use strict";
+
+const express = require("express");
+
 const {
   searchJobs,
-} = require("../controllers/jobSearchController")
+} = require("../controllers/jobSearchController");
 
-const router = express.Router()
+const {
+  rankedJobs,
+} = require("../controllers/jobRankingController");
 
-router.get("/search", searchJobs)
+const {
+  protect,
+} = require("../middleware/authMiddleware");
 
-module.exports = router
+const router =
+  express.Router();
+
+router.use(protect);
+
+
+/*
+ * Basic job search
+ */
+router.get(
+  "/search",
+  searchJobs
+);
+
+
+/*
+ * Personalized ranked job search
+ */
+router.get(
+  "/search/ranked",
+  rankedJobs
+);
+
+
+module.exports = router;

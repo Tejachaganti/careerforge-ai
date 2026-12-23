@@ -1,473 +1,511 @@
 import { useEffect, useState } from "react"
-
+import { useNavigate } from "react-router-dom"
 import api from "../services/api"
-
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
+  Card,
+  DarkCard,
+  Badge,
+  Button,
+  Skeleton,
+} from "../components/ui/DesignSystem"
+import {
   ResponsiveContainer,
-  Tooltip,
+  BarChart,
+  Bar,
   XAxis,
   YAxis,
+  Tooltip,
+  CartesianGrid,
+  PieChart,
+  Pie,
+  Cell,
+  Legend,
 } from "recharts"
+import {
+  FiBriefcase,
+  FiZap,
+  FiTarget,
+  FiFileText,
+  FiUserCheck,
+  FiCheckCircle,
+  FiTrendingUp,
+  FiClock,
+  FiXCircle,
+  FiBookmark,
+} from "react-icons/fi"
 
-function AnalyticsPage() {
-
+export function AnalyticsPage() {
+  const navigate = useNavigate()
   const [jobs, setJobs] = useState([])
-
-  const [savedProfile, setSavedProfile] =
-  useState({})
+  const [profile, setProfile] = useState({})
+  const [resumeScore, setResumeScore] = useState(null)
+  const [careerState, setCareerState] = useState(null)
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-
-    const fetchJobs = async () => {
-
+    async function fetchAllAnalytics() {
       try {
+        setLoading(true)
+        const [jobsRes, profRes, resRes, carRes] = await Promise.allSettled([
+          api.get("/jobs"),
+          api.get("/profile"),
+          api.get("/resumes/history"),
+          api.get("/career-agent"),
+        ])
 
-       
-
-       const response = await api.get(
-  "/jobs"
-)
-
-        setJobs(response.data)
-
-      } catch (error) {
-
-        console.log(error)
-
+        if (jobsRes.status === "fulfilled" && Array.isArray(jobsRes.value.data)) {
+          setJobs(jobsRes.value.data)
+        }
+        if (profRes.status === "fulfilled" && profRes.value.data) {
+          setProfile(profRes.value.data)
+        }
+        if (resRes.status === "fulfilled" && Array.isArray(resRes.value.data) && resRes.value.data[0]) {
+          setResumeScore(resRes.value.data[0]?.atsScore ?? null)
+        }
+        if (carRes.status === "fulfilled" && carRes.value.data?.data) {
+          setCareerState(carRes.value.data.data)
+        }
+      } catch (err) {
+        console.error("Analytics fetch error:", err)
+      } finally {
+        setLoading(false)
       }
-
     }
 
-    fetchJobs()
-
+    fetchAllAnalytics()
   }, [])
 
-  useEffect(() => {
+  // Pipeline metrics from real jobs data
+  const savedCount = jobs.filter((j) => j.status === "Saved").length
+  const appliedCount = jobs.filter((j) => j.status === "Applied").length
+  const interviewCount = jobs.filter((j) => j.status === "Interview").length
+  const offerCount = jobs.filter((j) => j.status === "Offer").length
+  const rejectedCount = jobs.filter((j) => j.status === "Rejected").length
+  const totalJobsCount = jobs.length
 
-  const fetchProfile = async () => {
-
-    try {
-
-      const { data } =
-        await api.get("/profile")
-
-      setSavedProfile(data || {})
-
-    } catch (error) {
-
-      console.log(error)
-
-    }
-
-  }
-
-  fetchProfile()
-
-}, [])
-
-  const savedCount = jobs.filter(
-  job => job.status === "Saved"
-).length
-
-  
-const appliedCount = jobs.filter(
-  job => job.status === "Applied"
-).length
-
-const applicationCount = appliedCount
-
-  const interviewCount = jobs.filter(
-    (job) => job.status === "Interview"
-  ).length
-
-  const offerCount = jobs.filter(
-    (job) => job.status === "Offer"
-  ).length
-
-  const rejectedCount = jobs.filter(
-    (job) => job.status === "Rejected"
-  ).length
-
-  const totalJobs = jobs.length
-  const successRate = applicationCount
-
-    ? Math.round(
-        (offerCount / applicationCount) * 100
-      )
-
+  // Real success rate
+  const resolvedCount = offerCount + rejectedCount
+  const successRate = resolvedCount > 0
+    ? Math.round((offerCount / resolvedCount) * 100)
+    : appliedCount > 0 && offerCount > 0
+    ? Math.round((offerCount / appliedCount) * 100)
     : 0
-    
 
-const profileFields = [
-  savedProfile.fullName,
-  savedProfile.email,
-  savedProfile.phone,
-  savedProfile.location,
-  savedProfile.linkedin,
-  savedProfile.github,
-  savedProfile.portfolio,
-  savedProfile.skills,
-  savedProfile.careerGoal,
-  savedProfile.profileImage,
-]
-
-const completedFields =
-  profileFields.filter(
-    field =>
-      field &&
-      field.toString().trim() !== ""
-  ).length
-
-const profileCompletion =
-  Math.round(
-    (completedFields /
-      profileFields.length) * 100
+  // Evidence-based profile completeness
+  const profileDimensions = [
+    Boolean(profile?.fullName || profile?.name),
+    Boolean(profile?.email),
+    Boolean(profile?.targetRole || profile?.careerGoal || careerState?.targetRole),
+    Boolean(profile?.skills?.length || careerState?.career?.skills?.length),
+    Boolean(profile?.github),
+    Boolean(profile?.linkedin),
+  ]
+  const profileCompleteness = Math.round(
+    (profileDimensions.filter(Boolean).length / profileDimensions.length) * 100
   )
 
-const resumeScore =
-  Number(
-    localStorage.getItem(
-      "resumeScore"
-    )
-  ) || 0
+  // Real ATS and match score
+  const cachedResumeScore = localStorage.getItem("resumeScore")
+    ? parseInt(localStorage.getItem("resumeScore"), 10)
+    : null
+  const finalResumeScore = resumeScore ?? cachedResumeScore ?? careerState?.readiness?.breakdown?.resume ?? null
+  const jobMatchScore = careerState?.roleFit?.score ?? null
 
-const jobMatchScore =
-  Number(
-    localStorage.getItem(
-      "jobMatchScore"
-    )
-  ) || 0
-
-  const statusData = [
-  {
-    name: "Saved",
-    value: savedCount,
-    color: "#8b5cf6",
-  },
-  {
-    name: "Applied",
-    value: appliedCount,
-    color: "#3b82f6",
-  },
-  {
-    name: "Interview",
-    value: interviewCount,
-    color: "#f59e0b",
-  },
-  {
-    name: "Offer",
-    value: offerCount,
-    color: "#10b981",
-  },
-  {
-    name: "Rejected",
-    value: rejectedCount,
-    color: "#ef4444",
-  },
-]
-
-  const applicationData = [
-
-    {
-      month: "Applications",
-      applications: applicationCount,
-    },
-
-    {
-      month: "Interviews",
-      applications: interviewCount,
-    },
-
-    {
-      month: "Offers",
-      applications: offerCount,
-    },
-
-    {
-      month: "Rejected",
-      applications: rejectedCount,
-    },
-
+  // Chart data for Bar Chart (Applications Overview)
+  const barChartData = [
+    { name: "Applications", count: appliedCount, fill: "#3b82f6" },
+    { name: "Interviews", count: interviewCount, fill: "#8b5cf6" },
+    { name: "Offers", count: offerCount, fill: "#10b981" },
+    { name: "Rejected", count: rejectedCount, fill: "#ef4444" },
   ]
 
-  return (
+  // Chart data for Donut Chart (Application Status)
+  const pieChartData = [
+    { name: "Applied", value: appliedCount, color: "#3b82f6" },
+    { name: "Interview", value: interviewCount, color: "#f59e0b" },
+    { name: "Offer", value: offerCount, color: "#10b981" },
+    { name: "Rejected", value: rejectedCount, color: "#ef4444" },
+    { name: "Saved", value: savedCount, color: "#8b5cf6" },
+  ].filter((item) => item.value > 0)
 
-    <div className="space-y-8">
+  // Fallback pie segment if no applications exist yet
+  const displayPieData = pieChartData.length > 0
+    ? pieChartData
+    : [{ name: "No Tracked Jobs", value: 1, color: "#94a3b8" }]
 
-      <div>
-
-        <h1 className="text-4xl font-black text-slate-950">
-
-          Analytics Dashboard 📊
-
-        </h1>
-
-        <p className="mt-2 text-slate-600">
-
-          Track your job search performance and career growth.
-
-        </p>
-
-      </div>
-
-      <div className="grid gap-6 xl:grid-cols-2">
-
-        <div className="rounded-2xl border border-slate-700 bg-slate-800 p-6 shadow-lg">
-
-          <div className="mb-6">
-
-            <h2 className="text-xl font-bold text-white">
-
-              Applications Overview
-
-            </h2>
-
-            <p className="text-sm text-slate-300">
-
-              Real-time job analytics
-
-            </p>
-
-          </div>
-
-          <div className="h-[320px]">
-
-            <ResponsiveContainer width="100%" height="100%">
-
-              <BarChart data={applicationData}>
-
-                <CartesianGrid strokeDasharray="3 3" />
-
-                <XAxis dataKey="month" />
-
-                <YAxis />
-
-                <Tooltip />
-
-                <Bar
-                  dataKey="applications"
-                  radius={[10, 10, 0, 0]}
-                  fill="#2563eb"
-                />
-
-              </BarChart>
-
-            </ResponsiveContainer>
-
-          </div>
-
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-16 w-1/3 rounded-2xl" />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Skeleton className="h-80 rounded-2xl" />
+          <Skeleton className="h-80 rounded-2xl" />
         </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-
-          <div className="mb-6">
-
-           <h2 className="text-xl font-bold text-slate-900">
-  Application Status
-</h2>
-
-            <p className="text-sm text-slate-900">
-
-              Distribution of applications
-
-            </p>
-
-          </div>
-
-          <div className="h-[320px]">
-
-            <ResponsiveContainer width="100%" height="100%">
-
-              <PieChart>
-
-                <Pie
-                  data={statusData}
-                  dataKey="value"
-                  outerRadius={110}
-                  innerRadius={60}
-                  paddingAngle={4}
-                >
-
-                  {statusData.map((entry) => (
-
-                    <Cell
-                      key={entry.name}
-                      fill={entry.color}
-                    />
-
-                  ))}
-
-                </Pie>
-
-                <Tooltip />
-
-              </PieChart>
-
-            </ResponsiveContainer>
-
-          </div>
-
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+          <Skeleton className="h-28 rounded-2xl" />
+          <Skeleton className="h-28 rounded-2xl" />
+          <Skeleton className="h-28 rounded-2xl" />
+          <Skeleton className="h-28 rounded-2xl" />
+          <Skeleton className="h-28 rounded-2xl" />
         </div>
-
       </div>
-
-     <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-        <StatCard
-  title="Saved Jobs"
-  value={savedCount}
-  color="from-purple-500 to-violet-600"
-/>
-
-        <StatCard
-          title="Applications"
-          value={applicationCount}
-          color="from-blue-500 to-sky-600"
-        />
-
-        <StatCard
-          title="Interviews"
-          value={interviewCount}
-          color="from-amber-500 to-orange-500"
-        />
-
-        <StatCard
-          title="Offers"
-          value={offerCount}
-          color="from-emerald-500 to-green-600"
-        />
-
-        <StatCard
-  title="Rejected"
-  value={rejectedCount}
-  color="from-red-500 to-rose-600"
-/>
-
-        <StatCard
-          title="Success Rate"
-          value={`${successRate}%`}
-          color="from-violet-500 to-purple-600"
-        />
-        <StatCard
-  title="Profile Completion"
-  value={`${profileCompletion}%`}
-  color="from-cyan-500 to-blue-600"
-/>
-
-<StatCard
-  title="Resume Score"
-  value={`${resumeScore}%`}
-  color="from-green-500 to-emerald-600"
-/>
-
-<StatCard
-  title="Job Match Score"
-  value={`${jobMatchScore}%`}
-  color="from-pink-500 to-rose-600"
-/>
-<StatCard
-  title="Total Jobs"
-  value={totalJobs}
-  color="from-indigo-500 to-blue-600"
-/>
-
-
-            </div>
-
-     <div className="rounded-2xl bg-white p-6 shadow-sm">
-
-  <h2 className="mb-4 text-xl font-bold">
-    Recent Activity
-  </h2>
-
-  <div className="space-y-3">
-
-    {jobs.length === 0 ? (
-
-  <p className="text-slate-500">
-    No activity yet
-  </p>
-
-) : (
-
-  [...jobs]
-    .sort(
-      (a, b) =>
-        new Date(b.updatedAt) -
-        new Date(a.updatedAt)
     )
-    .slice(0, 5)
-    .map((job) => (
-      <div
-        key={job._id}
-        className="border-b pb-3"
-      >
-        <p className="font-semibold">
-          {job.role}
-        </p>
-
-        <p className="text-sm text-slate-500">
-          {job.company}
-        </p>
-
-        <p className="text-xs text-slate-400">
-          {job.status}
-        </p>
-      </div>
-    ))
-
-)}
-
-  </div>
-
-</div>
-
-  </div>
-
-
-
-
-
-  )
-}
-
-
-
-    
-
-function StatCard({
-  title,
-  value,
-  color,
-}) {
+  }
 
   return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200/80">
+        <div className="space-y-0.5">
+          <span className="text-xs font-black uppercase tracking-wider text-indigo-600">
+            CAREER INTELLIGENCE
+          </span>
+          <h1 className="text-2xl md:text-3xl font-black tracking-tight text-slate-900">
+            Career Analytics
+          </h1>
+          <p className="text-xs md:text-sm text-slate-500">
+            Real-time hiring momentum, application conversion funnel, and verified competency proof.
+          </p>
+        </div>
 
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
+        <div className="flex items-center gap-2">
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => navigate("/opportunities")}
+          >
+            <FiBriefcase className="mr-1.5" /> Opportunities
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => navigate("/command-center")}
+          >
+            <FiZap className="mr-1.5" /> Command Center
+          </Button>
+        </div>
+      </div>
 
-      <div
-        className={`h-2 rounded-full bg-gradient-to-r ${color}`}
-      />
+      {/* ------------------------------------------------------------- */}
+      {/* TOP ROW: TWO CHARTS (Matching screenshots/analytics.png)       */}
+      {/* ------------------------------------------------------------- */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Left: Applications Overview (Dark Navy Card with Bar Chart) */}
+        <DarkCard className="p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <h3 className="text-base font-bold text-white tracking-tight">
+                Applications Overview
+              </h3>
+              <p className="text-xs text-slate-400">
+                Pipeline activity breakdown
+              </p>
+            </div>
+            <Badge tone="indigo" size="xs">
+              {totalJobsCount} Total Tracked
+            </Badge>
+          </div>
 
-      <p className="mt-5 text-sm font-semibold uppercase tracking-wide text-slate-600">
+          <div className="h-64 w-full pt-2">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={barChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                <XAxis
+                  dataKey="name"
+                  stroke="#94a3b8"
+                  fontSize={11}
+                  tickLine={false}
+                  axisLine={{ stroke: "#334155" }}
+                />
+                <YAxis
+                  stroke="#94a3b8"
+                  fontSize={11}
+                  tickLine={false}
+                  axisLine={{ stroke: "#334155" }}
+                  allowDecimals={false}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#0b101b",
+                    borderColor: "#334155",
+                    borderRadius: "0.75rem",
+                    color: "#ffffff",
+                    fontSize: "12px",
+                    fontWeight: "600",
+                  }}
+                  cursor={{ fill: "rgba(255, 255, 255, 0.05)" }}
+                />
+                <Bar
+                  dataKey="count"
+                  radius={[6, 6, 0, 0]}
+                  barSize={38}
+                >
+                  {barChartData.map((entry) => (
+                    <Cell key={entry.name} fill={entry.fill} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </DarkCard>
 
-        {title}
+        {/* Right: Application Status (White Card with Donut Chart) */}
+        <Card variant="default" className="p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <h3 className="text-base font-bold text-slate-900 tracking-tight">
+                Application Status
+              </h3>
+              <p className="text-xs text-slate-500">
+                Stage distribution percentage
+              </p>
+            </div>
+            <Badge tone="slate" size="xs">
+              Live State
+            </Badge>
+          </div>
 
-      </p>
+          <div className="h-64 w-full flex items-center justify-center">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={displayPieData}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={60}
+                  outerRadius={90}
+                  paddingAngle={3}
+                  dataKey="value"
+                >
+                  {displayPieData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
+                </Pie>
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#ffffff",
+                    borderColor: "#e2e8f0",
+                    borderRadius: "0.75rem",
+                    boxShadow: "0 4px 12px rgba(0, 0, 0, 0.08)",
+                    fontSize: "12px",
+                  }}
+                />
+                <Legend
+                  verticalAlign="bottom"
+                  height={36}
+                  iconType="circle"
+                  formatter={(val) => (
+                    <span className="text-xs font-semibold text-slate-700 mx-1">{val}</span>
+                  )}
+                />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+      </div>
 
-      <h2 className="mt-3 text-4xl font-black text-slate-950">
+      {/* ------------------------------------------------------------- */}
+      {/* ROW 1: 5 PIPELINE METRIC CARDS WITH COLORED TOP BORDERS        */}
+      {/* (Matching screenshots/analytics.png)                          */}
+      {/* ------------------------------------------------------------- */}
+      <div>
+        <h3 className="text-xs font-black uppercase tracking-wider text-slate-400 mb-3">
+          Pipeline Funnel Metrics
+        </h3>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+          {/* Card 1: Saved Jobs (Purple top border) */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 border-t-4 border-t-purple-500 p-5 shadow-xs flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">Saved Jobs</span>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-50 text-purple-600 text-sm">
+                <FiBookmark />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl md:text-3xl font-black text-slate-900">
+                {savedCount}
+              </div>
+              <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+                Bookmarked roles
+              </p>
+            </div>
+          </div>
 
-        {value}
+          {/* Card 2: Applications (Blue top border) */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 border-t-4 border-t-blue-500 p-5 shadow-xs flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">Applications</span>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600 text-sm">
+                <FiBriefcase />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl md:text-3xl font-black text-slate-900">
+                {appliedCount}
+              </div>
+              <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+                Submitted to employers
+              </p>
+            </div>
+          </div>
 
-      </h2>
+          {/* Card 3: Interviews (Amber top border) */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 border-t-4 border-t-amber-500 p-5 shadow-xs flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">Interviews</span>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-600 text-sm">
+                <FiClock />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl md:text-3xl font-black text-slate-900">
+                {interviewCount}
+              </div>
+              <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+                In technical rounds
+              </p>
+            </div>
+          </div>
 
+          {/* Card 4: Offers (Emerald top border) */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 border-t-4 border-t-emerald-500 p-5 shadow-xs flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">Offers</span>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 text-sm">
+                <FiCheckCircle />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl md:text-3xl font-black text-slate-900">
+                {offerCount}
+              </div>
+              <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+                Offers received
+              </p>
+            </div>
+          </div>
+
+          {/* Card 5: Rejected (Rose top border) */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 border-t-4 border-t-rose-500 p-5 shadow-xs flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">Rejected</span>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-50 text-rose-600 text-sm">
+                <FiXCircle />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl md:text-3xl font-black text-slate-900">
+                {rejectedCount}
+              </div>
+              <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+                Archived outcomes
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ------------------------------------------------------------- */}
+      {/* ROW 2: 5 PERFORMANCE & COMPETENCY METRIC CARDS                 */}
+      {/* (Matching screenshots/analytics.png)                          */}
+      {/* ------------------------------------------------------------- */}
+      <div>
+        <h3 className="text-xs font-black uppercase tracking-wider text-slate-400 mb-3">
+          Performance & Profile Intelligence
+        </h3>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+          {/* Card 6: Success Rate (Emerald top border) */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 border-t-4 border-t-emerald-500 p-5 shadow-xs flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">Success Rate</span>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 text-sm">
+                <FiTrendingUp />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl md:text-3xl font-black text-slate-900">
+                {successRate}%
+              </div>
+              <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+                Offers / Applications
+              </p>
+            </div>
+          </div>
+
+          {/* Card 7: Profile Completion (Indigo top border) */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 border-t-4 border-t-indigo-500 p-5 shadow-xs flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">Profile Completion</span>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 text-sm">
+                <FiUserCheck />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl md:text-3xl font-black text-slate-900">
+                {profileCompleteness}%
+              </div>
+              <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+                Verified attributes
+              </p>
+            </div>
+          </div>
+
+          {/* Card 8: Resume Score (Blue top border) */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 border-t-4 border-t-blue-500 p-5 shadow-xs flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">Resume Score</span>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600 text-sm">
+                <FiFileText />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl md:text-3xl font-black text-slate-900">
+                {finalResumeScore !== null ? `${finalResumeScore}%` : "Not Scanned"}
+              </div>
+              <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+                ATS benchmark match
+              </p>
+            </div>
+          </div>
+
+          {/* Card 9: Job Match Score (Purple top border) */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 border-t-4 border-t-purple-500 p-5 shadow-xs flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">Job Match Score</span>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-50 text-purple-600 text-sm">
+                <FiTarget />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl md:text-3xl font-black text-slate-900">
+                {jobMatchScore !== null ? `${jobMatchScore}%` : "Calibrating"}
+              </div>
+              <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+                Target competency fit
+              </p>
+            </div>
+          </div>
+
+          {/* Card 10: Total Jobs (Slate top border) */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 border-t-4 border-t-slate-500 p-5 shadow-xs flex flex-col justify-between space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-500">Total Jobs</span>
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-700 text-sm">
+                <FiBriefcase />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl md:text-3xl font-black text-slate-900">
+                {totalJobsCount}
+              </div>
+              <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+                All tracked opportunities
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
-
   )
 }
 

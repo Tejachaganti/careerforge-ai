@@ -1,0 +1,456 @@
+/* CareerForge AI V2 — Light-First SaaS Landing Page Styles */
+
+.cf-landing {
+  overflow-x: hidden;
+  background-color: #F8F9FC;
+  color: #151827;
+  min-height: 100vh;
+  font-family: Inter, "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.cf-landing a {
+  text-decoration: none;
+}
+
+/* -------------------------------------------------- */
+/* NAVIGATION BAR */
+/* -------------------------------------------------- */
+.cf-landing-nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  width: 100%;
+  max-width: 1360px;
+  height: 68px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 auto;
+  padding: 0 clamp(20px, 4vw, 40px);
+  border-bottom: 1px solid #E5E7EB;
+  background-color: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(16px);
+}
+
+.cf-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #151827;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+
+.cf-brand-mark {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 8px;
+  background: #6D5CE7;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 15px;
+  box-shadow: 0 2px 8px rgba(109, 92, 231, 0.25);
+}
+
+.cf-brand-suffix {
+  color: #6D5CE7;
+  font-weight: 600;
+}
+
+.cf-landing-links {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.cf-landing-links > a {
+  color: #4B5563;
+  font-size: 13px;
+  font-weight: 500;
+  transition: color 0.15s ease;
+}
+
+.cf-landing-links > a:hover {
+  color: #151827;
+}
+
+.cf-landing-auth {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.cf-auth-link {
+  color: #4B5563;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 12px;
+  transition: color 0.15s ease;
+}
+
+.cf-auth-link:hover {
+  color: #151827;
+}
+
+.cf-landing-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: 10px;
+  background: #6D5CE7;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  transition: all 0.15s ease;
+  box-shadow: 0 2px 8px rgba(109, 92, 231, 0.25);
+}
+
+.cf-landing-cta:hover {
+  background: #5B4BC4;
+  transform: translateY(-1px);
+}
+
+.cf-landing-menu-button {
+  display: none;
+  background: transparent;
+  border: 0;
+  font-size: 20px;
+  color: #151827;
+  cursor: pointer;
+}
+
+.cf-landing-mobile-auth {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .cf-landing-links,
+  .cf-landing-auth {
+    display: none;
+  }
+  .cf-landing-menu-button {
+    display: block;
+  }
+}
+
+/* -------------------------------------------------- */
+/* HERO SECTION */
+/* -------------------------------------------------- */
+.cf-landing-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(360px, 0.9fr);
+  gap: 48px;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: clamp(48px, 6vw, 84px) clamp(20px, 4vw, 40px);
+  align-items: center;
+}
+
+@media (max-width: 1024px) {
+  .cf-landing-hero {
+    grid-template-columns: 1fr;
+    gap: 36px;
+    padding-top: 40px;
+  }
+}
+
+.cf-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 600px;
+}
+
+.cf-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #6D5CE7;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.cf-eyebrow-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6D5CE7;
+}
+
+.cf-hero-copy h1 {
+  margin: 0;
+  color: #151827;
+  font-size: clamp(34px, 4.4vw, 54px);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -1.2px;
+}
+
+.cf-hero-copy h1 span {
+  color: #6D5CE7;
+}
+
+.cf-hero-copy p {
+  margin: 0;
+  color: #4B5563;
+  font-size: clamp(15px, 1.4vw, 17px);
+  line-height: 1.7;
+}
+
+.cf-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-top: 6px;
+}
+
+.cf-hero-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #151827;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid #E5E7EB;
+  background: #FFFFFF;
+  transition: all 0.15s ease;
+}
+
+.cf-hero-secondary:hover {
+  background: #F4F3FF;
+  border-color: #E0DBFD;
+  color: #6D5CE7;
+}
+
+.cf-hero-assurance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding-top: 8px;
+  color: #667085;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.cf-hero-assurance span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cf-hero-assurance svg {
+  color: #16A34A;
+}
+
+/* -------------------------------------------------- */
+/* PRODUCT PREVIEW MOCKUP */
+/* -------------------------------------------------- */
+.cf-product-preview-frame {
+  position: relative;
+  border: 1px solid #E5E7EB;
+  border-radius: 20px;
+  background: #FFFFFF;
+  padding: 20px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.06);
+}
+
+.cf-preview-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #E5E7EB;
+  margin-bottom: 16px;
+}
+
+.cf-preview-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.cf-preview-dots span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #E5E7EB;
+}
+
+.cf-preview-url-pill {
+  font-size: 11px;
+  color: #667085;
+  padding: 3px 10px;
+  background: #F8F9FC;
+  border-radius: 6px;
+  border: 1px solid #E5E7EB;
+}
+
+.cf-preview-content-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.cf-preview-readiness-card {
+  padding: 16px;
+  border-radius: 14px;
+  background: #F8F9FC;
+  border: 1px solid #E5E7EB;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.cf-preview-score {
+  font-size: 32px;
+  font-weight: 800;
+  color: #6D5CE7;
+  line-height: 1;
+}
+
+.cf-preview-action-card {
+  padding: 16px;
+  border-radius: 14px;
+  background: #F4F3FF;
+  border: 1px solid #E0DBFD;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cf-preview-action-card strong {
+  color: #151827;
+  font-size: 13px;
+}
+
+.cf-preview-action-card p {
+  color: #667085;
+  font-size: 12px;
+  margin: 0;
+}
+
+/* -------------------------------------------------- */
+/* SECTIONS (Capabilities, Career Loop, etc.) */
+/* -------------------------------------------------- */
+.cf-landing-section {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: clamp(48px, 6vw, 80px) clamp(20px, 4vw, 40px);
+}
+
+.cf-section-header {
+  text-align: center;
+  max-width: 640px;
+  margin: 0 auto 48px;
+}
+
+.cf-section-header h2 {
+  margin: 8px 0 12px;
+  color: #151827;
+  font-size: clamp(26px, 3vw, 36px);
+  font-weight: 800;
+  letter-spacing: -0.6px;
+}
+
+.cf-section-header p {
+  margin: 0;
+  color: #667085;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* Capabilities Grid */
+.cf-capabilities-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 20px;
+}
+
+.cf-cap-card {
+  border: 1px solid #E5E7EB;
+  border-radius: 16px;
+  background: #FFFFFF;
+  padding: 24px;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+}
+
+.cf-cap-card:hover {
+  border-color: #C7D2FE;
+  box-shadow: 0 8px 24px rgba(109, 92, 231, 0.08);
+  transform: translateY(-2px);
+}
+
+.cf-cap-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 10px;
+  background: #F4F3FF;
+  color: #6D5CE7;
+  font-size: 18px;
+  margin-bottom: 16px;
+}
+
+.cf-cap-card h3 {
+  margin: 0 0 8px;
+  color: #151827;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.cf-cap-card p {
+  margin: 0;
+  color: #667085;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* Career Loop Process */
+.cf-loop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.cf-loop-step {
+  padding: 16px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1px solid #E5E7EB;
+  text-align: center;
+}
+
+.cf-loop-step-num {
+  color: #6D5CE7;
+  font-size: 12px;
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+
+.cf-loop-step-name {
+  color: #151827;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* Footer */
+.cf-landing-footer {
+  border-top: 1px solid #E5E7EB;
+  background: #FFFFFF;
+  padding: 32px clamp(20px, 4vw, 40px);
+  text-align: center;
+  color: #667085;
+  font-size: 12px;
+}
+

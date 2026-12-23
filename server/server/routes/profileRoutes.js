@@ -1,26 +1,21 @@
-const express =
-  require("express")
+const express = require("express");
 
 const {
   getProfile,
   saveProfile,
-} = require(
-  "../controllers/profileController"
-)
+  getCareerEvidence,
+  compareCareerEvidence,
+} = require("../controllers/profileController");
 
-const {
-  protect,
-} = require(
-  "../middleware/authMiddleware"
-)
+const { protect } = require("../middleware/authMiddleware");
 
-const router =
-  express.Router()
+const router = express.Router();
 
-router.use(protect)
+router.use(protect);
 
-router.get("/", getProfile)
+router.get("/", getProfile);
+router.put("/", saveProfile);
+router.get("/evidence", getCareerEvidence);
+router.post("/evidence/compare", compareCareerEvidence);
 
-router.put("/", saveProfile)
-
-module.exports = router
+module.exports = router;

@@ -2,7 +2,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 
-import api from "../services/api"
+import api, { clearApiCache } from "../services/api"
+import notificationService from "../services/notification.service"
 
 const AuthContext = createContext(null)
 
@@ -16,6 +17,8 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const handleForcedLogout = () => {
+      clearApiCache()
+      notificationService.clearLocalBrowserPush().catch(() => {})
       setToken(null)
       setUser(null)
       navigate("/login", { replace: true })
@@ -26,7 +29,18 @@ export function AuthProvider({ children }) {
   }, [navigate])
 
   const login = useCallback(async (credentials) => {
+    clearApiCache()
     const { data } = await api.post("/auth/login", credentials)
+    localStorage.setItem("careerforge_token", data.token)
+    localStorage.setItem("careerforge_user", JSON.stringify(data.user))
+    setToken(data.token)
+    setUser(data.user)
+    return data
+  }, [])
+
+  const loginWithGoogle = useCallback(async (credential) => {
+    clearApiCache()
+    const { data } = await api.post("/auth/google", { credential })
     localStorage.setItem("careerforge_token", data.token)
     localStorage.setItem("careerforge_user", JSON.stringify(data.user))
     setToken(data.token)
@@ -39,7 +53,9 @@ export function AuthProvider({ children }) {
     return data
   }, [])
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    try { await notificationService.unregisterBrowserPush() } catch { /* The browser subscription is cleared locally even if the API is unavailable. */ }
+    clearApiCache()
     localStorage.removeItem("careerforge_token")
     localStorage.removeItem("careerforge_user")
     setToken(null)
@@ -48,8 +64,8 @@ export function AuthProvider({ children }) {
   }, [navigate])
 
   const value = useMemo(
-    () => ({ isAuthenticated: Boolean(token), login, logout, signup, token, user }),
-    [login, logout, signup, token, user],
+    () => ({ isAuthenticated: Boolean(token), login, loginWithGoogle, logout, signup, token, user }),
+    [login, loginWithGoogle, logout, signup, token, user],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

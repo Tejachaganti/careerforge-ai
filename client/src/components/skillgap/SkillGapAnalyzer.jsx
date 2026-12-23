@@ -1,424 +1,332 @@
-import { useState } from "react"
-import api from "../../services/api"
-
-const SKILLS_DB = [
-  "python",
-  "java",
-  "javascript",
-  "react",
-  "node.js",
-  "mongodb",
-  "mysql",
-  "sql",
-  "html",
-  "css",
-  "git",
-  "github",
-  "aws",
-  "docker",
-  "kubernetes",
-  "machine learning",
-  "deep learning",
-  "artificial intelligence",
-  "tensorflow",
-  "pytorch",
-  "express",
-  "c++",
-
-   // QA Skills
-  "qa",
-  "quality assurance",
-  "testing",
-  "manual testing",
-  "automation testing",
-  "test cases",
-  "test scripts",
-  "bug tracking",
-  "jira",
-  "documentation",
-  "selenium",
-  "postman"
-
-]
+import { useState, useMemo } from "react"
+import { useNavigate } from "react-router-dom"
+import { useCareerAgent } from "../../hooks/useCareerAgent"
+import {
+  Card,
+  Badge,
+  Button,
+  Input,
+  StatCard,
+  SectionHeader,
+  Alert,
+  Skeleton,
+  EmptyState,
+} from "../ui/DesignSystem"
+import {
+  FiAlertCircle,
+  FiBookOpen,
+  FiCode,
+  FiSearch,
+  FiFilter,
+  FiArrowRight,
+  FiTarget,
+  FiZap,
+  FiRefreshCw,
+} from "react-icons/fi"
 
 function SkillGapAnalyzer() {
+  const navigate = useNavigate()
+  const { career, loading, error } = useCareerAgent()
 
-  const [skills, setSkills] = useState("")
-  const [jobSkills, setJobSkills] = useState("")
-  const [resumeText, setResumeText] = useState("")
-  const [resumeFile, setResumeFile] = useState(null)
-  const [result, setResult] = useState(null)
+  const [priorityFilter, setPriorityFilter] = useState("ALL")
+  const [statusFilter, setStatusFilter] = useState("ALL")
+  const [searchQuery, setSearchQuery] = useState("")
 
-  const extractSkills = () => {
+  const targetRole =
+    career?.targetRole ||
+    career?.career?.profile?.targetRole ||
+    career?.career?.roleFit?.[0]?.role ||
+    "Software Developer"
 
-    if (!resumeText.trim()) {
-      alert("Please paste resume text")
-      return
-    }
+  const rawGaps = useMemo(() => {
+    const gapsList =
+      career?.analysis?.skillGaps ||
+      career?.career?.skillGaps ||
+      []
+    return Array.isArray(gapsList) ? gapsList : []
+  }, [career])
 
-    const text = resumeText.toLowerCase()
+  const highCount = rawGaps.filter((g) => g.priority === "HIGH").length
+  const mediumCount = rawGaps.filter((g) => g.priority === "MEDIUM").length
+  const lowCount = rawGaps.filter((g) => g.priority === "LOW").length
 
-    const foundSkills =
-      SKILLS_DB.filter(skill => {
+  const filteredGaps = useMemo(() => {
+    return rawGaps.filter((gap) => {
+      const matchesPriority =
+        priorityFilter === "ALL" || gap.priority === priorityFilter
 
-        const regex =
-          new RegExp(
-            `\\b${skill.replace(/\+/g, "\\+")}\\b`,
-            "i"
-          )
+      const matchesStatus =
+        statusFilter === "ALL" || gap.status === statusFilter
 
-        return regex.test(text)
+      const matchesSearch =
+        !searchQuery.trim() ||
+        gap.skill?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        gap.reason?.toLowerCase().includes(searchQuery.toLowerCase())
 
-      })
+      return matchesPriority && matchesStatus && matchesSearch
+    })
+  }, [rawGaps, priorityFilter, statusFilter, searchQuery])
 
-    setSkills(
-      foundSkills.join(", ")
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
+          <Skeleton className="h-28 rounded-2xl" />
+          <Skeleton className="h-28 rounded-2xl" />
+          <Skeleton className="h-28 rounded-2xl" />
+          <Skeleton className="h-28 rounded-2xl" />
+        </div>
+        <Skeleton className="h-64 w-full rounded-2xl" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
+      </div>
     )
-
   }
 
-  const extractFromResume = async () => {
-
-    if (!resumeFile) {
-      alert("Please upload a resume")
-      return
-    }
-
-    try {
-
-     
-      const formData =
-        new FormData()
-
-      formData.append(
-        "resume",
-        resumeFile
-      )
-
-     const response =
-  await api.post(
-    "/skills/extract-skills",
-    formData,
-    {
-      headers: {
-        "Content-Type":
-          "multipart/form-data",
-      },
-    }
-  )
-      setSkills(
-        response.data.skills.join(", ")
-      )
-
-    } catch (error) {
-
-      console.error(error)
-
-      alert(
-        error?.response?.data?.message ||
-        "Skill extraction failed"
-      )
-
-    }
-
-  }
-
-  const analyze = () => {
-
-    const userSkills =
-      skills
-        .toLowerCase()
-        .split(",")
-        .map(skill =>
-          skill.trim()
-        )
-        .filter(Boolean)
-
-    const requiredSkills =
-      SKILLS_DB.filter(skill => {
-
-        const regex =
-          new RegExp(
-            `\\b${skill.replace(/\+/g, "\\+")}\\b`,
-            "i"
-          )
-
-        return regex.test(
-          jobSkills.toLowerCase()
-        )
-
-      })
-
-    if (requiredSkills.length === 0) {
-  setResult({
-    score: 0,
-    matched: [],
-    missing: [],
-    recommendations: [
-      "No recognizable skills found in the Job Description."
-    ]
-  })
-  return
-}
-
-    
-
-    const matched =
-      requiredSkills.filter(skill =>
-        userSkills.includes(skill)
-      )
-
-    const missing =
-      requiredSkills.filter(skill =>
-        !userSkills.includes(skill)
-      )
-
-    const score = Math.round(
-      (matched.length /
-        requiredSkills.length) * 100
-    )
-
-    const recommendations =
-      missing.map(skill => {
-
-        const map = {
-          aws:
-            "Learn AWS Cloud Practitioner",
-          docker:
-            "Build a Dockerized project",
-          kubernetes:
-            "Study Kubernetes fundamentals",
-          git:
-            "Practice Git and GitHub workflows",
-          sql:
-            "Learn SQL queries and database design",
-          react:
-            "Build React projects",
-          "node.js":
-            "Create REST APIs using Node.js",
-          python:
-            "Practice Python problem solving",
-          "machine learning":
-            "Complete an ML course and projects",
+  if (error) {
+    return (
+      <Alert
+        tone="rose"
+        title="Unable to load Skill Gap Intelligence"
+        message={error?.message || "There was an issue communicating with the Skill Gap engine."}
+        action={
+          <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+            <FiRefreshCw /> Retry
+          </Button>
         }
-
-        return (
-          map[skill] ||
-          `Learn ${skill}`
-        )
-
-      })
-
-    localStorage.setItem(
-  "jobMatchScore",
-  score
-)
-
-setResult({
-  score,
-  matched,
-  missing,
-  recommendations,
-})
+      />
+    )
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="space-y-8">
+      {/* 4 Summary Stat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <StatCard
+          icon={FiAlertCircle}
+          title="Total Identified Gaps"
+          value={`${rawGaps.length}`}
+          subtitle={`Evaluated against ${targetRole}`}
+          badgeText="Verified Gaps"
+          badgeTone="indigo"
+          tone="indigo"
+        />
 
-      <div className="rounded-2xl bg-white p-6 shadow">
+        <StatCard
+          icon={FiZap}
+          title="High Priority"
+          value={`${highCount}`}
+          subtitle="Critical for target role match"
+          badgeText="Urgent Focus"
+          badgeTone="rose"
+          tone="rose"
+          onClick={() => setPriorityFilter("HIGH")}
+        />
 
-        <label className="mb-4 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50 p-6 transition hover:border-blue-500 hover:bg-blue-100">
+        <StatCard
+          icon={FiBookOpen}
+          title="Medium Priority"
+          value={`${mediumCount}`}
+          subtitle="Preferred industry skills"
+          badgeText="Strategic"
+          badgeTone="blue"
+          tone="blue"
+          onClick={() => setPriorityFilter("MEDIUM")}
+        />
 
-          <span className="text-4xl">
-            📄
-          </span>
+        <StatCard
+          icon={FiTarget}
+          title="Low Priority"
+          value={`${lowCount}`}
+          subtitle="Secondary enhancements"
+          badgeText="Optional"
+          badgeTone="slate"
+          tone="slate"
+          onClick={() => setPriorityFilter("LOW")}
+        />
+      </div>
 
-          <span className="mt-2 font-semibold text-slate-700">
-            Click to Upload Resume
-          </span>
-
-          <span className="text-sm text-slate-500">
-            PDF or DOCX supported
-          </span>
-
-          <input
-            type="file"
-            accept=".pdf,.doc,.docx"
-            className="hidden"
-            onChange={(e) =>
-              setResumeFile(
-                e.target.files[0]
-              )
-            }
-          />
-
-        </label>
-
-        {resumeFile && (
-
-          <div className="mb-4 rounded-2xl border border-green-300 bg-green-50 p-4">
-
-            <p className="font-semibold text-green-700">
-              ✅ Resume Selected
-            </p>
-
-            <p className="mt-1 text-sm text-green-600">
-              {resumeFile.name}
-            </p>
-
+      {/* Filter and Search Bar */}
+      <Card variant="default">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex-1 max-w-md">
+            <Input
+              icon={FiSearch}
+              placeholder="Search skill (e.g. Docker, APIs, TypeScript)..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
           </div>
 
-        )}
-
-        <textarea
-          placeholder="Paste Resume Text Here..."
-          value={resumeText}
-          onChange={(e) =>
-            setResumeText(
-              e.target.value
-            )
-          }
-          className="mb-4 h-40 w-full rounded-xl border p-3"
-        />
-
-        <textarea
-          placeholder="Extracted Skills"
-          value={skills}
-          onChange={(e) =>
-            setSkills(
-              e.target.value
-            )
-          }
-          className="mb-4 h-32 w-full rounded-xl border p-3"
-        />
-
-        <textarea
-          placeholder="Paste Job Description or Required Skills"
-          value={jobSkills}
-          onChange={(e) =>
-            setJobSkills(
-              e.target.value
-            )
-          }
-          className="mb-4 h-40 w-full rounded-xl border p-3"
-        />
-
-        <div className="flex flex-wrap gap-3">
-
-          <button
-            onClick={extractSkills}
-            className="rounded-xl bg-green-600 px-6 py-3 text-white"
-          >
-            Extract Skills
-          </button>
-
-          <button
-            onClick={extractFromResume}
-            className="rounded-xl bg-violet-600 px-6 py-3 text-white"
-          >
-            📄 Extract From Resume
-          </button>
-
-          <button
-            onClick={analyze}
-            className="rounded-xl bg-blue-600 px-6 py-3 text-white"
-          >
-            Analyze Match
-          </button>
-
-        </div>
-
-      </div>
-
-      <div className="rounded-2xl bg-white p-6 shadow">
-
-        {result ? (
-
-          <>
-
-            <div className="mb-6 rounded-2xl bg-slate-100 p-5">
-
-              <h2
-                className={`text-3xl font-black ${
-                  result.score >= 80
-                    ? "text-green-600"
-                    : result.score >= 50
-                    ? "text-yellow-600"
-                    : "text-red-600"
-                }`}
-              >
-                Match Score: {result.score}%
-              </h2>
-
-              <div className="mt-4 h-4 overflow-hidden rounded-full bg-slate-300">
-
-                <div
-                  className={`h-full rounded-full ${
-                    result.score >= 80
-                      ? "bg-green-600"
-                      : result.score >= 50
-                      ? "bg-yellow-500"
-                      : "bg-red-600"
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <FiFilter className="text-slate-400 text-sm" />
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                Priority:
+              </span>
+            </div>
+            <div className="flex gap-1.5 bg-slate-100 p-1 rounded-xl">
+              {["ALL", "HIGH", "MEDIUM", "LOW"].map((p) => (
+                <button
+                  key={p}
+                  onClick={() => setPriorityFilter(p)}
+                  className={`px-3 py-1 text-xs font-bold rounded-lg transition ${
+                    priorityFilter === p
+                      ? "bg-white text-indigo-700 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
                   }`}
-                  style={{
-                    width:
-                      `${result.score}%`,
-                  }}
-                />
-
-              </div>
-
+                >
+                  {p}
+                </button>
+              ))}
             </div>
 
-            <h3 className="font-bold">
-              Matched Skills
-            </h3>
+            <div className="flex items-center gap-1.5 pl-2 border-l border-slate-200">
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="text-xs font-bold text-slate-700 bg-slate-100 border-none rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="MISSING">Missing</option>
+                <option value="INSUFFICIENT_EVIDENCE">Needs Verification</option>
+                <option value="DEVELOPING">Developing</option>
+                <option value="STRONG">Strong</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </Card>
 
-            <ul className="mt-2 list-disc pl-6">
-              {result.matched.map(skill => (
-                <li key={skill}>
-                  ✅ {skill}
-                </li>
-              ))}
-            </ul>
+      {/* Skill Gaps List */}
+      <div className="space-y-4">
+        <SectionHeader
+          eyebrow="Target Competencies"
+          title={`Identified Skill Gaps (${filteredGaps.length})`}
+          description={`Grounded gap analysis calculated for your target career direction: ${targetRole}`}
+        />
 
-            <h3 className="mt-6 font-bold">
-              Missing Skills
-            </h3>
+        {filteredGaps.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {filteredGaps.map((gap, idx) => {
+              const priorityTone =
+                gap.priority === "HIGH"
+                  ? "rose"
+                  : gap.priority === "MEDIUM"
+                  ? "blue"
+                  : "slate"
 
-            <ul className="mt-2 list-disc pl-6">
-              {result.missing.map(skill => (
-                <li key={skill}>
-                  ⚠️ {skill}
-                </li>
-              ))}
-            </ul>
+              const statusTone =
+                gap.status === "STRONG"
+                  ? "emerald"
+                  : gap.status === "DEVELOPING"
+                  ? "indigo"
+                  : gap.status === "INSUFFICIENT_EVIDENCE"
+                  ? "amber"
+                  : "rose"
 
-            <h3 className="mt-6 font-bold text-green-600">
-              Learning Recommendations
-            </h3>
+              return (
+                <Card
+                  key={gap.skill || idx}
+                  variant="default"
+                  className="flex flex-col justify-between hover:border-indigo-300 transition-all duration-200"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                          Competency
+                        </span>
+                        <h3 className="text-xl font-black text-slate-900 capitalize">
+                          {gap.skill}
+                        </h3>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Badge tone={priorityTone}>{gap.priority} Priority</Badge>
+                        {gap.status && (
+                          <Badge tone={statusTone}>
+                            {gap.status.replace(/_/g, " ")}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
 
-            <ul className="mt-2 list-disc pl-6">
-              {result.recommendations.map(item => (
-                <li key={item}>
-                  🚀 {item}
-                </li>
-              ))}
-            </ul>
+                    {/* Grounded Reason */}
+                    <div className="rounded-xl bg-slate-50 p-3.5 border border-slate-100 text-xs text-slate-700 leading-relaxed">
+                      <span className="font-bold text-slate-900 block mb-0.5">
+                        Why this matters:
+                      </span>
+                      {gap.reason || `Essential skill for ${targetRole} market competitiveness.`}
+                    </div>
 
-          </>
+                    {/* Recommended Action */}
+                    {gap.recommendedAction && (
+                      <p className="text-xs text-slate-600 font-medium">
+                        <span className="text-indigo-600 font-bold">Action: </span>
+                        {gap.recommendedAction}
+                      </p>
+                    )}
 
+                    {/* Required By Roles */}
+                    {Array.isArray(gap.requiredBy) && gap.requiredBy.length > 0 && (
+                      <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-slate-500">
+                        <span className="font-semibold">Required by:</span>
+                        {gap.requiredBy.slice(0, 3).map((r) => (
+                          <span
+                            key={r}
+                            className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-medium"
+                          >
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Action Bridge: Learn & Practice */}
+                  <div className="pt-4 border-t border-slate-100 mt-4 flex items-center justify-between gap-3">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        navigate(`/practice?skill=${encodeURIComponent(gap.skill)}`)
+                      }
+                    >
+                      <FiCode /> Practice
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() =>
+                        navigate(`/learning?skill=${encodeURIComponent(gap.skill)}`)
+                      }
+                    >
+                      <FiBookOpen /> Learn Skill <FiArrowRight />
+                    </Button>
+                  </div>
+                </Card>
+              )
+            })}
+          </div>
         ) : (
-
-         <p className="mt-2 text-slate-500">
-  Upload your resume and compare it with a job description
-  to discover your match percentage, missing skills,
-  and learning recommendations.
-</p>
+          <EmptyState
+            title="No skill gaps match your filter"
+            description="Try changing the priority or status filter above, or refresh your Career Intelligence state."
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setPriorityFilter("ALL")
+                  setStatusFilter("ALL")
+                  setSearchQuery("")
+                }}
+              >
+                Clear Filters
+              </Button>
+            }
+          />
         )}
-
       </div>
-
     </div>
   )
 }

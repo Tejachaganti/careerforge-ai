@@ -36,9 +36,30 @@ const jobSchema = new mongoose.Schema(
       default: 'Saved',
     },
     appliedDate: {
-  type: Date,
-  default: Date.now,
-},
+      type: Date,
+      default: Date.now,
+    },
+    jobId: {
+      type: String,
+      default: '',
+      trim: true,
+      index: true,
+    },
+    url: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    salary: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    source: {
+      type: String,
+      default: 'adzuna',
+      trim: true,
+    },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -50,5 +71,8 @@ const jobSchema = new mongoose.Schema(
     timestamps: true,
   },
 )
+
+jobSchema.index({ userId: 1, createdAt: -1 });
+jobSchema.index({ userId: 1, status: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Job', jobSchema)

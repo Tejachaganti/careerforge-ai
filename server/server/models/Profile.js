@@ -20,6 +20,9 @@ const profileSchema = new mongoose.Schema(
 
     skills: String,
     careerGoal: String,
+    targetRole: String,
+
+    careerRecommendationCheckedAt: { type: Date, default: null, index: true },
 
     profileImage: String,
   },

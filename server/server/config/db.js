@@ -1,13 +1,26 @@
 const mongoose = require('mongoose')
+const { assertPhase5MongoUri } = require('./phase5DatabaseSafety')
+const { getMongoErrorDiagnostics } = require('./mongoErrorDiagnostics')
 
-const connectDB = async () => {
+function isPhase5Runtime(env = process.env) {
+  return (
+    env.CAREERFORGE_PHASE5 === 'true' ||
+    String(env.DOTENV_CONFIG_PATH || '').toLowerCase().endsWith('.env.phase5')
+  )
+}
+
+const connectDB = async ({ mongooseClient = mongoose, exit = (code) => process.exit(code) } = {}) => {
   try {
-    await mongoose.connect(process.env.MONGO_URI)
+    const mongoUri = process.env.MONGO_URI
+    if (isPhase5Runtime(process.env)) {
+      assertPhase5MongoUri(mongoUri)
+    }
+    await mongooseClient.connect(mongoUri)
 
     console.log('MongoDB Connected')
   } catch (error) {
-    console.log(error)
-    process.exit(1)
+    console.error('[Database] MongoDB connection failed.', getMongoErrorDiagnostics(error))
+    exit(1)
   }
 }
 

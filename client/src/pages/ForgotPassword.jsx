@@ -39,8 +39,10 @@ function ForgotPassword() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-900">
-      <div className="w-full max-w-md rounded-3xl border border-white/10 bg-white/10 p-8">
+    <main className="auth-simple">
+      <div className="auth-simple-card">
+        <Link to="/" className="auth-simple-brand"><span className="lp-brand-mark">C</span> careerforge<span className="lp-brand-ai">.ai</span></Link>
+        <p className="lp-section-kicker">ACCOUNT RECOVERY</p>
         <h1 className="text-3xl font-black text-white">
           Forgot Password
         </h1>

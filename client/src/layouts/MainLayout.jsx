@@ -1,249 +1,288 @@
-import { useState, useEffect } from "react"
-import api from "../services/api"
+import { useEffect, useRef, useState } from "react";
+import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
-  Outlet,
-  useNavigate,
-} from "react-router-dom"
+  FiChevronDown,
+  FiCommand,
+  FiLogOut,
+  FiMenu,
+  FiSearch,
+  FiSettings,
+  FiUser,
+} from "react-icons/fi";
+import api from "../services/api";
+import navigationService from "../services/navigation.service";
+import Sidebar from "../components/common/Sidebar";
+import { NotificationDropdown } from "../components/common/NotificationDropdown";
+import { CareerForgeCopilot } from "../components/ai/CareerForgeCopilot";
 
-import Sidebar from "../components/common/Sidebar"
+const pageTitles = {
+  dashboard: "Career Command Center",
+  opportunities: "Opportunities Workspace",
+  "job-tracker": "Jobs & Applications",
+  jobs: "Jobs & Opportunities",
+  "job-match": "Job Match",
+  "job-match-analyzer": "Job Match Analyzer",
+  applications: "Tracked Applications",
+  "resume-analyzer": "Resume Analyzer",
+  "resume-history": "Resume History",
+  "cover-letter": "Cover Letters",
+  "email-letter": "Application Email",
+  "career-roadmap": "Career Roadmap",
+  "interview-prep": "Interview Prep",
+  learning: "Learning Hub",
+  "youtube-learning": "YouTube AI Tutor",
+  "ai-tutor": "AI Tutor",
+  practice: "Practice Center",
+  coding: "Coding Platform",
+  "skill-progress": "Skill Progress",
+  communication: "Communication & English",
+  profile: "Profile & Identity",
+  "profile-analyzer": "Profile & Identity",
+  analytics: "Analytics",
+  settings: "Settings",
+  workflows: "Workflows",
+  automations: "Workflows",
+  approvals: "Approvals",
+  "agent-activity": "Agent Activity",
+  "agent-settings": "Agent Settings",
+  "skill-gap": "Skill Gaps",
+};
 
+export function MainLayout() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [profile, setProfile] = useState({});
+  const [navPreferences, setNavPreferences] = useState({
+    hiddenItems: [],
+    orderedItems: [],
+    version: 1,
+    isCustomized: false,
+  });
+  const profileMenuRef = useRef(null);
 
-function MainLayout() {
+  const pageKey = location.pathname.split("/").filter(Boolean)[0] || "dashboard";
+  const pageTitle = pageTitles[pageKey] || "CareerForge Workspace";
 
-  const navigate =
-    useNavigate()
+  useEffect(() => {
+    let active = true;
+    api
+      .get("/profile")
+      .then(({ data }) => {
+        if (active && data) setProfile(data);
+      })
+      .catch(() => {});
+    navigationService
+      .getPreferences()
+      .then((prefs) => {
+        if (active && prefs) setNavPreferences(prefs);
+      })
+      .catch(() => {});
 
-const [sidebarOpen, setSidebarOpen] =
-  useState(false)
+    const handleNavUpdate = (e) => {
+      if (e.detail) {
+        setNavPreferences(e.detail);
+      } else {
+        navigationService
+          .getPreferences()
+          .then((prefs) => {
+            if (active && prefs) setNavPreferences(prefs);
+          })
+          .catch(() => {});
+      }
+    };
 
-  const [
-  showProfileMenu,
-  setShowProfileMenu,
-] = useState(false)
+    window.addEventListener("careerforge:nav-updated", handleNavUpdate);
+    return () => {
+      active = false;
+      window.removeEventListener("careerforge:nav-updated", handleNavUpdate);
+    };
+  }, []);
 
+  useEffect(() => {
+    document.body.style.overflow = sidebarOpen ? "hidden" : "";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [sidebarOpen]);
 
+  useEffect(() => {
+    const handleDismiss = (event) => {
+      if (event.key === "Escape") {
+        setSidebarOpen(false);
+        setShowProfileMenu(false);
+      }
+      if (event.key?.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        window.dispatchEvent(new Event("careerforge:open-copilot"));
+      }
+      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target)) {
+        setShowProfileMenu(false);
+      }
+    };
+
+    document.addEventListener("keydown", handleDismiss);
+    document.addEventListener("mousedown", handleDismiss);
+    return () => {
+      document.removeEventListener("keydown", handleDismiss);
+      document.removeEventListener("mousedown", handleDismiss);
+    };
+  }, []);
+
+  const fullName = profile?.fullName?.trim() || profile?.name?.trim() || "Your Workspace";
+  const firstName = fullName.split(" ")[0];
+  const initial = firstName.charAt(0).toUpperCase();
 
   const handleLogout = () => {
+    localStorage.removeItem("careerforge_token");
+    localStorage.removeItem("careerforge_user");
+    navigate("/login", { replace: true });
+  };
 
-  localStorage.removeItem(
-    "careerforge_token"
-  )
-
-  localStorage.removeItem(
-    "careerforge_user"
-  )
-
-  window.location.href =
-    "/login"
-
-}
-
-  const [profile, setProfile] = useState({})
-
-useEffect(() => {
-  const loadProfile = async () => {
-    try {
-      const { data } = await api.get("/profile")
-      setProfile(data || {})
-    } catch (error) {
-      console.log(error)
-    }
-  }
-
-  loadProfile()
-}, [])
-
-const profileImage =
-  profile?.profileImage
-
-const userName =
-  profile?.fullName || "User"
-
-  const displayName =
-    userName.split(" ")[0]
-
-  const userInitial =
-    userName.charAt(0).toUpperCase()
+  const openCopilot = () => window.dispatchEvent(new Event("careerforge:open-copilot"));
 
   return (
-
-    <div className="min-h-screen bg-slate-100 overflow-x-hidden">
+    <div className="cf-app-shell">
+      {/* Mobile navigation off-canvas drawer */}
       {sidebarOpen && (
-  <>
-    <div
-      className="fixed inset-0 z-40 bg-black/50 lg:hidden"
-      onClick={() =>
-        setSidebarOpen(false)
-      }
-    />
-
-    <div className="fixed left-0 top-0 z-50 h-screen w-[240px] lg:hidden">
-      <Sidebar
-        closeSidebar={() =>
-          setSidebarOpen(false)
-        }
-      />
-    </div>
-  </>
-)}
-
-      {/* Desktop Sidebar */}
-<div className="hidden lg:block">
-  <Sidebar />
-</div>
-
-      <div className="lg:ml-[240px]">
-
-        {/* Header */}
-
-     <header className="sticky top-0 z-30 flex items-center gap-2 justify-between border-b border-slate-200 bg-white px-3 lg:px-8 py-4 shadow-sm overflow-hidden lg:overflow-visible">
-<button
-  onClick={() =>
-    setSidebarOpen(true)
-  }
-  className="mr-4 rounded-lg p-2 text-2xl lg:hidden"
->
-  ☰
-</button>
-         <div className="flex flex-col">
-  <h1 className="text-xl font-bold text-slate-900">
-    CareerForge AI
-  </h1>
-
-  <p className="hidden md:block text-sm text-slate-500">
-  AI Career Operating System
-</p>
-</div>
-           
-
-          {/* Profile */}
-
-        <div className="relative ml-auto flex items-center gap-4 z-[100]">
-
-            <button
-              onClick={() =>
-                setShowProfileMenu(
-                  !showProfileMenu
-                )
-              }
-              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 lg:px-4 py-2 transition hover:bg-slate-50"
-            >
-
-              {profileImage ? (
-
-  <img
-    src={profileImage}
-    alt="Profile"
-    className="h-10 w-10 rounded-full object-cover border"
-  />
-
-) : (
-
-  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-r from-blue-600 to-violet-600 font-bold text-white">
-
-    {userInitial}
-
-  </div>
-
-)}
-            <div className="text-left">
-  <p className="font-semibold text-slate-900 text-sm">
-    {displayName}
-  </p>
-
-  <p className="hidden sm:block text-xs text-slate-500">
-    CareerForge User
-  </p>
-</div>
-
-              <span className="text-slate-400">
-                ▼
-              </span>
-
-            </button>
-
-            {showProfileMenu && (
-
-             <div
-  className="
-    fixed right-4 top-20 z-[9999]
-    lg:absolute lg:right-0 lg:top-14 lg:z-50
-    w-56 rounded-2xl border border-slate-200
-    bg-white p-2 shadow-xl
-  "
->
-
-                <button
-                  onClick={() => {
-
-                    navigate(
-                      "/profile"
-                    )
-
-                    setShowProfileMenu(
-                      false
-                    )
-
-                  }}
-                  className="w-full rounded-xl px-4 py-3 text-left transition hover:bg-slate-100"
-                >
-                  👤 My Profile
-                </button>
-
-                <button
-                  onClick={() => {
-
-                    navigate(
-                      "/settings"
-                    )
-
-                    setShowProfileMenu(
-                      false
-                    )
-
-                  }}
-                  className="w-full rounded-xl px-4 py-3 text-left transition hover:bg-slate-100"
-                >
-                  ⚙️ Settings
-                </button>
-
-                <hr className="my-2" />
-
-                <button
-                  onClick={
-                    handleLogout
-                  }
-                  className="w-full rounded-xl px-4 py-3 text-left text-red-600 transition hover:bg-red-50"
-                >
-                  🚪 Logout
-                </button>
-
-              </div>
-
-            )}
-
+        <>
+          <button
+            type="button"
+            aria-label="Close navigation"
+            className="cf-mobile-scrim"
+            onClick={() => setSidebarOpen(false)}
+          />
+          <div className="cf-mobile-sidebar" role="dialog" aria-modal="true" aria-label="Mobile Navigation">
+            <Sidebar closeSidebar={() => setSidebarOpen(false)} preferences={navPreferences} />
           </div>
+        </>
+      )}
 
-        </header>
-
-        {/* Content */}
-
-        <main>
-
-          <div className="mx-auto max-w-7xl px-3 lg:px-6 py-6 overflow-x-hidden">
-
-            <Outlet />
-
-          </div>
-
-        </main>
-
+      {/* Desktop fixed sidebar */}
+      <div className="cf-desktop-sidebar">
+        <Sidebar preferences={navPreferences} />
       </div>
 
+      {/* Main app body */}
+      <div className="cf-app-main">
+        {/* Sticky top navigation bar */}
+        <header className="cf-topbar">
+          <div className="cf-topbar-leading">
+            <button
+              className="cf-mobile-menu"
+              type="button"
+              aria-label="Open navigation"
+              onClick={() => setSidebarOpen(true)}
+            >
+              <FiMenu />
+            </button>
+            <Link to="/dashboard" className="cf-topbar-brand">
+              <span className="cf-brand-mark">C</span>
+              <span>
+                CareerForge<span className="cf-brand-suffix">.ai</span>
+              </span>
+            </Link>
+            <span className="cf-topbar-divider" />
+            <div className="cf-page-heading">
+              <span>WORKSPACE</span>
+              <strong>{pageTitle}</strong>
+            </div>
+          </div>
+
+          <div className="cf-topbar-actions">
+            {/* Global Search (Ctrl+K) */}
+            <button
+              className="cf-search-trigger"
+              type="button"
+              onClick={openCopilot}
+              aria-label="Search or ask anything (Ctrl+K)"
+            >
+              <FiSearch className="text-slate-400 text-sm" />
+              <span>Search or ask anything...</span>
+              <kbd>
+                <FiCommand className="text-[10px]" /> Ctrl K
+              </kbd>
+            </button>
+
+            {/* Notifications */}
+            <NotificationDropdown />
+
+            {/* User profile dropdown */}
+            <div className="cf-profile-wrap" ref={profileMenuRef}>
+              <button
+                className="cf-profile-trigger"
+                type="button"
+                aria-expanded={showProfileMenu}
+                aria-haspopup="true"
+                onClick={() => setShowProfileMenu((prev) => !prev)}
+              >
+                {profile?.profileImage ? (
+                  <img src={profile.profileImage} alt={fullName} />
+                ) : (
+                  <span className="cf-profile-avatar">{initial}</span>
+                )}
+                <span className="cf-profile-name">{firstName}</span>
+                <FiChevronDown className={`cf-profile-chevron${showProfileMenu ? " is-open" : ""}`} />
+              </button>
+
+              {showProfileMenu && (
+                <div className="cf-profile-menu" role="menu">
+                  <div className="cf-profile-menu-header">
+                    <strong>{fullName}</strong>
+                    <small>{profile?.email || "Signed in candidate"}</small>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      navigate("/profile");
+                    }}
+                    role="menuitem"
+                  >
+                    <FiUser /> Profile & Identity
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      navigate("/settings");
+                    }}
+                    role="menuitem"
+                  >
+                    <FiSettings /> Account Settings
+                  </button>
+
+                  <div className="border-t border-slate-100 my-1" />
+
+                  <button
+                    type="button"
+                    className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                    onClick={handleLogout}
+                    role="menuitem"
+                  >
+                    <FiLogOut /> Sign Out
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* Main Content Viewport */}
+        <main className="cf-main">
+          <div className="cf-main-content">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+
+      {/* Floating Bottom-Right CareerForge Bot Assistant */}
+      <CareerForgeCopilot />
     </div>
-
-  )
-
+  );
 }
 
-export default MainLayout
+export default MainLayout;

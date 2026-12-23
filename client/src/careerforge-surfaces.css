@@ -1,0 +1,81 @@
+/* CareerForge V2 Light-First Surface System */
+.cf-main {
+  background-color: var(--cf-bg, #F8F9FC) !important;
+  color: var(--cf-text, #151827) !important;
+}
+
+.cf-main .ui-card,
+.cf-main [class~="bg-white"],
+.cf-main [class~="bg-white/80"] {
+  border-color: var(--cf-border, #E5E7EB) !important;
+  background-color: #FFFFFF !important;
+  color: var(--cf-text, #151827) !important;
+}
+
+.cf-main [class~="bg-slate-50"],
+.cf-main [class~="bg-gray-50"] {
+  background-color: #F8F9FC !important;
+}
+
+.cf-main [class~="bg-slate-100"],
+.cf-main [class~="bg-slate-200"],
+.cf-main [class~="bg-gray-100"] {
+  background-color: #F4F3FF !important;
+}
+
+.cf-main [class~="text-slate-950"],
+.cf-main [class~="text-slate-900"],
+.cf-main [class~="text-slate-800"],
+.cf-main [class~="text-gray-900"] {
+  color: #151827 !important;
+}
+
+.cf-main [class~="text-slate-700"],
+.cf-main [class~="text-slate-600"],
+.cf-main [class~="text-gray-700"],
+.cf-main [class~="text-gray-600"] {
+  color: #4B5563 !important;
+}
+
+.cf-main [class~="text-slate-500"],
+.cf-main [class~="text-gray-500"],
+.cf-main [class~="text-slate-400"] {
+  color: #667085 !important;
+}
+
+.cf-main [class~="border-slate-100"],
+.cf-main [class~="border-slate-200"],
+.cf-main [class~="border-slate-200/80"],
+.cf-main [class~="border-slate-200/90"],
+.cf-main [class~="border-gray-200"] {
+  border-color: #E5E7EB !important;
+}
+
+.cf-main [class~="hover:bg-slate-50"]:hover,
+.cf-main [class~="hover:bg-gray-50"]:hover {
+  background-color: #F4F3FF !important;
+}
+
+.cf-main input:not([type=checkbox]),
+.cf-main textarea,
+.cf-main select {
+  border-color: #E5E7EB !important;
+  background-color: #FFFFFF !important;
+  color: #151827 !important;
+}
+
+.cf-main input::placeholder,
+.cf-main textarea::placeholder {
+  color: #9CA3AF !important;
+}
+
+.cf-main table thead th {
+  background-color: #F8F9FC !important;
+  color: #667085 !important;
+  border-bottom: 1px solid #E5E7EB !important;
+}
+
+.cf-main table tbody tr:hover {
+  background-color: #F4F3FF !important;
+}
+

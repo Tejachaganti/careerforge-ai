@@ -8,6 +8,29 @@ const userRepository = require("../repositories/user.repository");
 const emailService = require("./email/email.service");
 const resetPasswordTemplate = require("./email/templates/resetPassword.template");
 
+function resolvePasswordResetOrigin(rawClientUrl = process.env.CLIENT_URL) {
+  const candidates = String(rawClientUrl || "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") continue;
+      if (parsed.username || parsed.password) continue;
+      if (!parsed.hostname) continue;
+      if (parsed.search || parsed.hash) continue;
+      if (parsed.pathname && !/^\/+$/.test(parsed.pathname)) continue;
+      return `${parsed.protocol}//${parsed.host}`.replace(/\/+$/, "");
+    } catch (_) {
+      // Ignore malformed origin entries and continue to next configured candidate
+    }
+  }
+
+  throw new ApiError(500, "Password reset frontend origin is not configured cleanly.");
+}
+
 class AuthService {
   createToken(userId) {
     if (!process.env.JWT_SECRET) {
@@ -28,6 +51,8 @@ class AuthService {
       _id: user._id,
       name: user.name,
       email: user.email,
+      ...(user.avatar && { avatar: user.avatar }),
+      ...(user.authProvider && { authProvider: user.authProvider }),
     };
   }
 
@@ -110,6 +135,13 @@ class AuthService {
       );
     }
 
+    if (!user.password) {
+      throw new ApiError(
+        401,
+        "This account was created using Google. Please continue with Google."
+      );
+    }
+
     const isMatch =
       await this.comparePassword(
         password,
@@ -128,6 +160,97 @@ class AuthService {
       token: this.createToken(user._id),
       user: this.sanitizeUser(user),
     };
+  }
+
+  async loginOrCreateGoogleUser(payload) {
+    if (!payload || !payload.sub || !payload.email) {
+      throw new ApiError(400, "Invalid Google user identity");
+    }
+
+    if (!payload.email_verified) {
+      throw new ApiError(400, "Google email is not verified");
+    }
+
+    const normalizedEmail = payload.email.toLowerCase().trim();
+    const googleId = payload.sub;
+
+    // 1. Search by existing googleId
+    let user = await userRepository.findByGoogleId(googleId);
+
+    if (user) {
+      if (!user.avatar && payload.picture) {
+        user.avatar = payload.picture;
+        await userRepository.save(user);
+      }
+      return {
+        message: "Login successful",
+        token: this.createToken(user._id),
+        user: this.sanitizeUser(user),
+      };
+    }
+
+    // 2. Search by normalized email for linking
+    user = await userRepository.findByEmail(normalizedEmail);
+
+    if (user) {
+      // Conflict check: if account is already linked to a DIFFERENT Google identity
+      if (user.googleId && user.googleId !== googleId) {
+        throw new ApiError(409, "This email is already associated with a different Google account");
+      }
+
+      // Safely link the verified Google identity
+      user.googleId = googleId;
+      user.isEmailVerified = true;
+      if (!user.avatar && payload.picture) {
+        user.avatar = payload.picture;
+      }
+      try {
+        await userRepository.save(user);
+      } catch (err) {
+        if (err.code === 11000) {
+          throw new ApiError(409, "Google identity collision detected. Please try signing in again.");
+        }
+        throw err;
+      }
+
+      return {
+        message: "Login successful",
+        token: this.createToken(user._id),
+        user: this.sanitizeUser(user),
+      };
+    }
+
+    // 3. Create a brand new user from verified Google payload
+    try {
+      const newUser = await userRepository.create({
+        name: (payload.name && payload.name.trim()) || normalizedEmail.split("@")[0],
+        email: normalizedEmail,
+        googleId,
+        avatar: payload.picture || null,
+        authProvider: "google",
+        isEmailVerified: true,
+      });
+
+      return {
+        message: "Login successful",
+        token: this.createToken(newUser._id),
+        user: this.sanitizeUser(newUser),
+      };
+    } catch (err) {
+      if (err.code === 11000) {
+        // Handle race conditions where user was created concurrently
+        const raceUser = (await userRepository.findByGoogleId(googleId)) || (await userRepository.findByEmail(normalizedEmail));
+        if (raceUser) {
+          return {
+            message: "Login successful",
+            token: this.createToken(raceUser._id),
+            user: this.sanitizeUser(raceUser),
+          };
+        }
+        throw new ApiError(409, "Account creation conflict. Please try signing in again.");
+      }
+      throw err;
+    }
   }
     async changePassword(userId, { currentPassword, newPassword }) {
     if (!currentPassword || !newPassword) {
@@ -178,6 +301,7 @@ class AuthService {
       throw new ApiError(400, "Email is required");
     }
 
+    const resetOrigin = resolvePasswordResetOrigin();
     const normalizedEmail = email
       .toLowerCase()
       .trim();
@@ -207,18 +331,32 @@ class AuthService {
     await userRepository.save(user);
 
     const resetLink =
-      `${process.env.CLIENT_URL}/reset-password/${resetToken}`;
+      `${resetOrigin}/reset-password/${resetToken}`;
 
     const html = resetPasswordTemplate({
       name: user.name,
       resetLink,
     });
 
-    await emailService.sendEmail({
-      to: user.email,
-      subject: "Reset your CareerForge AI password",
-      html,
-    });
+    try {
+      await emailService.sendEmail({
+        to: user.email,
+        subject: "Reset your CareerForge AI password",
+        html,
+      });
+    } catch (error) {
+      user.passwordResetToken = undefined;
+      user.passwordResetExpires = undefined;
+      await userRepository.save(user).catch(() => {});
+      console.warn("Password reset email delivery failed:", {
+        code: error?.code || "EMAIL_SEND_FAILED",
+        statusCode: error?.statusCode || 503,
+      });
+      throw new ApiError(
+        503,
+        "Password reset email service is temporarily unavailable. Please try again later."
+      );
+    }
 
     return {
       message:
@@ -279,4 +417,7 @@ class AuthService {
   }
 }
 
-module.exports = new AuthService();
+const authService = new AuthService();
+authService.resolvePasswordResetOrigin = resolvePasswordResetOrigin;
+authService.AuthService = AuthService;
+module.exports = authService;

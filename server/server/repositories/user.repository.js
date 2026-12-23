@@ -15,6 +15,11 @@ class UserRepository {
     })
   }
 
+  async findByGoogleId(googleId) {
+    if (!googleId) return null;
+    return await User.findOne({ googleId });
+  }
+
   async updateById(id, updateData) {
     return await User.findByIdAndUpdate(id, updateData, {
       new: true,

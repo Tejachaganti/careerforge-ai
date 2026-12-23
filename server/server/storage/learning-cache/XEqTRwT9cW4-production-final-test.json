@@ -1,0 +1,15 @@
+{
+  "videoId": "XEqTRwT9cW4-production-final-test",
+  "sections": {
+    "0": {
+      "sectionIndex": 0,
+      "sectionNumber": 1,
+      "startTime": "00:00:00",
+      "endTime": "00:02:38",
+      "startSeconds": 0,
+      "endSeconds": 158.96,
+      "summary": "**MAIN TOPIC:** Introduction to Data\n\n**KEY CONCEPTS:** \n- Definition of data\n- Types of information considered as data\n\n**IMPORTANT EXPLANATIONS:** \nData is any kind of information that can be quantified or categorized. It encompasses various aspects of personal and general information.\n\n**EXAMPLES:** \n- Personal data: Name, age, weight, height, salary, monthly expenses\n- Vehicle data: Vehicle number, model\n- Preferences: Favorite hero, favorite movie\n- Transaction data: Amount of petrol purchased and its cost\n\n**PRACTICAL POINTS:** \nUnderstanding that everything we deal with can be classified as data helps in recognizing its importance in various contexts.\n\n**SECTION TAKEAWAY:** \nData is a broad term that includes any information we possess or interact with, highlighting its relevance in daily life and various fields."
+    }
+  },
+  "finalSummary": null
+}

@@ -1,0 +1,102 @@
+"use strict";
+
+const FORBIDDEN_PHRASES = [
+  "explain an important",
+  "correct explanation of",
+  "an unrelated concept",
+  "an incorrect implementation",
+  "an unrelated technology",
+  "mock question",
+  "practice question 1:",
+  "practice question 2:",
+  "practice question 3:",
+  "practice question 4:",
+  "practice question 5:",
+  "sample option",
+  "dummy answer",
+];
+
+/**
+ * Validates that a question meets strict CareerForge AI quality standards.
+ */
+function validateQuestion(question, context = {}) {
+  if (!question || typeof question !== "object") {
+    return { valid: false, reason: "Question is not an object" };
+  }
+
+  const questionText = String(question.question || "").trim();
+  if (questionText.length < 10) {
+    return { valid: false, reason: "Question text is too short" };
+  }
+
+  // 1. Anti-template check
+  const lowerQuestion = questionText.toLowerCase();
+  for (const phrase of FORBIDDEN_PHRASES) {
+    if (lowerQuestion.includes(phrase)) {
+      return { valid: false, reason: `Question contains placeholder template phrase: "${phrase}"` };
+    }
+  }
+
+  // 2. Options validation (exactly 4 distinct non-empty options for MCQs)
+  const options = Array.isArray(question.options)
+    ? question.options.map((opt) => String(opt || "").trim()).filter(Boolean)
+    : [];
+
+  if (options.length !== 4) {
+    return { valid: false, reason: `Question must have exactly 4 options, got ${options.length}` };
+  }
+
+  const uniqueOptions = new Set(options.map((o) => o.toLowerCase()));
+  if (uniqueOptions.size !== 4) {
+    return { valid: false, reason: "Options contain duplicates" };
+  }
+
+  for (const opt of options) {
+    const lowerOpt = opt.toLowerCase();
+    for (const phrase of FORBIDDEN_PHRASES) {
+      if (lowerOpt.includes(phrase)) {
+        return { valid: false, reason: `Option contains placeholder phrase: "${phrase}"` };
+      }
+    }
+  }
+
+  // 3. Correct answer validation
+  const correctAnswer = String(question.correctAnswer || "").trim();
+  if (!correctAnswer) {
+    return { valid: false, reason: "Missing correctAnswer" };
+  }
+
+  const answerMatchesOption = options.some(
+    (opt) => opt === correctAnswer || opt.toLowerCase() === correctAnswer.toLowerCase()
+  );
+  if (!answerMatchesOption) {
+    return { valid: false, reason: `correctAnswer "${correctAnswer}" is not present in options` };
+  }
+
+  // 4. Explanation validation
+  const explanation = String(question.explanation || "").trim();
+  if (explanation.length < 10) {
+    return { valid: false, reason: "Explanation is missing or too short" };
+  }
+
+  for (const phrase of FORBIDDEN_PHRASES) {
+    if (explanation.toLowerCase().includes(phrase)) {
+      return { valid: false, reason: `Explanation contains placeholder phrase: "${phrase}"` };
+    }
+  }
+
+  // 5. Domain Relevance Validation (if context provided)
+  if (context.topic) {
+    const topic = context.topic.toLowerCase();
+    if (topic === "number series" && !/\d+/.test(questionText)) {
+      return { valid: false, reason: "Number series question must contain numerical sequence data" };
+    }
+  }
+
+  return { valid: true, question: { ...question, question: questionText, options, correctAnswer, explanation } };
+}
+
+module.exports = {
+  validateQuestion,
+  FORBIDDEN_PHRASES,
+};

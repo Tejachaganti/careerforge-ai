@@ -31,34 +31,91 @@ const addJob = async (req, res) => {
     }
 
     const {
-  company,
-  location = '',
-  notes = '',
-  role,
-  status = 'Saved',
-} = req.body
+      company,
+      location = '',
+      notes = '',
+      role,
+      status = 'Saved',
+      jobId = '',
+      url = '',
+      salary = '',
+      source = 'adzuna',
+    } = req.body;
+
+    const trimmedJobId = String(jobId || '').trim();
+    const trimmedCompany = String(company || '').trim();
+    const trimmedRole = String(role || '').trim();
+
+    // Duplicate check scoped to current user
+    let existing = null;
+    if (trimmedJobId) {
+      existing = await Job.findOne({ userId: req.user._id, jobId: trimmedJobId });
+    }
+    if (!existing && trimmedCompany && trimmedRole) {
+      existing = await Job.findOne({
+        userId: req.user._id,
+        company: { $regex: new RegExp(`^${trimmedCompany.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+        role: { $regex: new RegExp(`^${trimmedRole.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+      });
+    }
+
+    if (existing) {
+      return res.status(200).json(existing);
+    }
 
     const newJob = await Job.create({
-      company,
-      location,
-      notes,
-      role,
+      company: trimmedCompany,
+      location: String(location || '').trim(),
+      notes: String(notes || '').trim(),
+      role: trimmedRole,
       status,
+      jobId: trimmedJobId,
+      url: String(url || '').trim(),
+      salary: String(salary || '').trim(),
+      source: String(source || 'adzuna').trim(),
       userId: req.user._id,
-    })
+    });
 
-    res.status(201).json(newJob)
+    res.status(201).json(newJob);
   } catch (error) {
-    res.status(500).json({ message: error.message })
+    res.status(500).json({ message: error.message });
   }
-}
+};
 
 const getJobs = async (req, res) => {
   try {
-    const jobs = await Job.find({ userId: req.user._id }).sort({ createdAt: -1 })
-    res.status(200).json(jobs)
+    const { page, limit, status } = req.query;
+    const filter = { userId: req.user._id };
+    if (status) filter.status = status;
+
+    if (page !== undefined || limit !== undefined) {
+      const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+      const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+      const skip = (parsedPage - 1) * parsedLimit;
+
+      const [items, total] = await Promise.all([
+        Job.find(filter).sort({ createdAt: -1 }).skip(skip).limit(parsedLimit).lean(),
+        Job.countDocuments(filter),
+      ]);
+
+      const totalPages = Math.ceil(total / parsedLimit);
+      return res.status(200).json({
+        items,
+        pagination: {
+          page: parsedPage,
+          limit: parsedLimit,
+          total,
+          totalPages,
+          hasNextPage: parsedPage < totalPages,
+          hasPreviousPage: parsedPage > 1,
+        },
+      });
+    }
+
+    const jobs = await Job.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+    res.status(200).json(jobs);
   } catch (error) {
-    res.status(500).json({ message: error.message })
+    res.status(500).json({ message: error.message });
   }
 }
 

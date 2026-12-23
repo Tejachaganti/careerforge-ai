@@ -1,212 +1,292 @@
-import { useState } from "react"
-import { Link, useNavigate } from "react-router-dom"
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  FiArrowLeft,
+  FiArrowRight,
+  FiCheck,
+  FiEye,
+  FiEyeOff,
+  FiLock,
+  FiMail,
+  FiShield,
+  FiTarget,
+  FiUser,
+} from "react-icons/fi";
+import GoogleAuthButton from "../components/auth/GoogleAuthButton";
+import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
+import { getApiError } from "../services/api";
 
-import { useAuth } from "../context/AuthContext"
-import { useToast } from "../context/ToastContext"
-import { getApiError } from "../services/api"
+export default function Signup() {
+  const navigate = useNavigate();
+  const { signup } = useAuth();
+  const { showToast } = useToast();
 
-function Signup() {
-  const navigate = useNavigate()
-  const { signup } = useAuth()
-  const { showToast } = useToast()
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [formData, setFormData] = useState({
-  email: "",
-  name: "",
-  password: "",
-  confirmPassword: "",
-})
+    name: "",
+    email: "",
+    password: "",
+    confirmPassword: "",
+  });
 
-const [showPassword, setShowPassword] =
-  useState(false)
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+  };
 
-const [
-  showConfirmPassword,
-  setShowConfirmPassword,
-] = useState(false)
-
-  const handleChange = (event) => {
-    setFormData((current) => ({
-      ...current,
-      [event.target.name]: event.target.value,
-    }))
-  }
-
-  const handleSubmit = async (event) => {
-    event.preventDefault()
-    setIsSubmitting(true)
-
-    try {
-      if (
-  formData.password !==
-  formData.confirmPassword
-) {
-
-  showToast({
-    message:
-      "Passwords do not match",
-    type: "error",
-  })
-
-  setIsSubmitting(false)
-
-  return
-}
-      await signup(formData)
-      showToast({ message: "Account created. You can log in now.", type: "success" })
-      navigate("/login")
-    } catch (error) {
-      showToast({ message: getApiError(error, "Signup failed"), type: "error" })
-    } finally {
-      setIsSubmitting(false)
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (formData.password !== formData.confirmPassword) {
+      showToast({ message: "Passwords do not match", type: "error" });
+      return;
     }
-  }
+
+    setIsSubmitting(true);
+    try {
+      await signup({
+        name: formData.name,
+        email: formData.email,
+        password: formData.password,
+      });
+      showToast({ message: "Account created successfully. Please sign in.", type: "success" });
+      navigate("/login");
+    } catch (error) {
+      showToast({ message: getApiError(error, "Signup failed"), type: "error" });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const passwordChecks = [
+    { label: "At least 6 characters", valid: formData.password.length >= 6 },
+    {
+      label: "Passwords match",
+      valid:
+        formData.confirmPassword.length > 0 &&
+        formData.password === formData.confirmPassword,
+    },
+  ];
 
   return (
-    <main className="grid min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 lg:grid-cols-[1fr_480px]">
-      <section className="hidden bg-slate-950 px-12 py-10 text-white lg:flex lg:flex-col lg:justify-between">
+    <main className="cf-auth-page">
+      {/* Brand & Storytelling Panel */}
+      <aside className="cf-auth-story cf-auth-story-signup">
+        <Link to="/" className="cf-wordmark">
+          <span className="cf-brand-mark">C</span>
+          <span>
+            CareerForge<span className="cf-brand-suffix">.ai</span>
+          </span>
+        </Link>
 
-  <div>
+        <div className="cf-auth-story-body">
+          <div className="cf-eyebrow">
+            <span className="cf-eyebrow-dot" />
+            CREATE YOUR ACCOUNT
+          </div>
 
-    <p className="text-3xl font-black bg-gradient-to-r from-blue-400 to-violet-400 bg-clip-text text-transparent">
-      🚀 CareerForge AI
-    </p>
+          <h1>
+            Start with an objective view
+            <br />
+            <span>of your trajectory.</span>
+          </h1>
 
-    <h1 className="mt-20 max-w-2xl text-5xl font-black leading-tight">
-      Build your career with AI-powered guidance.
-    </h1>
+          <p>
+            Build stronger career evidence, develop practical skills, and prepare for your next role
+            with one connected workspace.
+          </p>
 
-    <p className="mt-5 max-w-xl text-lg leading-8 text-slate-300">
-      Create your account and unlock resume analysis,
-      interview preparation, career roadmaps, job tracking,
-      and intelligent career insights.
-    </p>
+          <div className="cf-auth-benefits">
+            <div className="cf-benefit-item">
+              <div className="cf-benefit-icon">
+                <FiTarget />
+              </div>
+              <div>
+                <strong>Evidence Graph Engine</strong>
+                <small>Connect your GitHub, portfolio, and resume to discover real gaps.</small>
+              </div>
+            </div>
 
-    <div className="mt-10 space-y-4">
+            <div className="cf-benefit-item">
+              <div className="cf-benefit-icon">
+                <FiCheck />
+              </div>
+              <div>
+                <strong>Structured Learning Paths</strong>
+                <small>Technical lessons with practice questions and progress tracking.</small>
+              </div>
+            </div>
 
-      <div className="flex items-center gap-3">
-        <span>✅</span>
-        <span>Resume Analyzer</span>
-      </div>
+            <div className="cf-benefit-item">
+              <div className="cf-benefit-icon">
+                <FiShield />
+              </div>
+              <div>
+                <strong>Universal Copilot Assistant</strong>
+                <small>Evidence-grounded guidance that shows its sources and limitations.</small>
+              </div>
+            </div>
+          </div>
+        </div>
 
-      <div className="flex items-center gap-3">
-        <span>✅</span>
-        <span>AI Assistant</span>
-      </div>
+        <div className="cf-auth-story-footer">
+          <span>CAREER OPERATING SYSTEM</span>
+          <span>REGISTRATION</span>
+        </div>
 
-      <div className="flex items-center gap-3">
-        <span>✅</span>
-        <span>Job Tracker</span>
-      </div>
+        <div className="cf-auth-grid" aria-hidden="true" />
+      </aside>
 
-      <div className="flex items-center gap-3">
-        <span>✅</span>
-        <span>Interview Preparation</span>
-      </div>
+      {/* Registration Form */}
+      <section className="cf-auth-main">
+        <Link to="/" className="cf-auth-back">
+          <FiArrowLeft />
+          <span>Back to CareerForge</span>
+        </Link>
 
-      <div className="flex items-center gap-3">
-        <span>✅</span>
-        <span>Career Roadmap</span>
-      </div>
+        <div className="cf-auth-form-wrap cf-signup-form-wrap">
+          <div className="cf-auth-mobile-brand">
+            <Link to="/" className="cf-wordmark">
+              <span className="cf-brand-mark">C</span>
+              <span>
+                CareerForge<span className="cf-brand-suffix">.ai</span>
+              </span>
+            </Link>
+          </div>
 
-    </div>
+          <div className="cf-auth-overline">GET STARTED</div>
+          <h2>Create your workspace</h2>
+          <p className="cf-auth-lede">
+            Set up your profile to start calculating your Career Readiness Index.
+          </p>
 
-  </div>
+          <form onSubmit={handleSubmit} className="cf-auth-form">
+            <div className="cf-form-group">
+              <label htmlFor="signup-name">Full name</label>
+              <div className="cf-auth-input">
+                <FiUser className="cf-input-icon" />
+                <input
+                  id="signup-name"
+                  type="text"
+                  name="name"
+                  autoComplete="name"
+                  placeholder="Your full name"
+                  value={formData.name}
+                  onChange={handleChange}
+                  required
+                  minLength={2}
+                />
+              </div>
+            </div>
 
-  <p className="text-sm text-slate-400">
-    Production-style MERN SaaS workspace
-  </p>
+            <div className="cf-form-group">
+              <label htmlFor="signup-email">Email address</label>
+              <div className="cf-auth-input">
+                <FiMail className="cf-input-icon" />
+                <input
+                  id="signup-email"
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  placeholder="you@domain.com"
+                  value={formData.email}
+                  onChange={handleChange}
+                  required
+                />
+              </div>
+            </div>
 
-</section>
-      <section className="flex items-center justify-center px-4 py-10">
+            <div className="cf-form-group">
+              <label htmlFor="signup-password">Password</label>
+              <div className="cf-auth-input">
+                <FiLock className="cf-input-icon" />
+                <input
+                  id="signup-password"
+                  type={showPassword ? "text" : "password"}
+                  name="password"
+                  autoComplete="new-password"
+                  placeholder="Create a strong password (6+ chars)"
+                  value={formData.password}
+                  onChange={handleChange}
+                  minLength={6}
+                  required
+                />
+                <button
+                  type="button"
+                  className="cf-pw-toggle"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                >
+                  {showPassword ? <FiEyeOff /> : <FiEye />}
+                </button>
+              </div>
+            </div>
 
-<form
-        className="w-full max-w-md rounded-3xl border border-white/10 bg-white/10 backdrop-blur-xl p-8 shadow-2xl"
-        onSubmit={handleSubmit}
-      >
-        <h1 className="text-3xl font-black text-white">
-  Create Account 🚀
-</h1>
+            <div className="cf-form-group">
+              <label htmlFor="signup-confirm">Confirm password</label>
+              <div className="cf-auth-input">
+                <FiLock className="cf-input-icon" />
+                <input
+                  id="signup-confirm"
+                  type={showConfirmPassword ? "text" : "password"}
+                  name="confirmPassword"
+                  autoComplete="new-password"
+                  placeholder="Repeat your password"
+                  value={formData.confirmPassword}
+                  onChange={handleChange}
+                  required
+                />
+                <button
+                  type="button"
+                  className="cf-pw-toggle"
+                  aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
+                >
+                  {showConfirmPassword ? <FiEyeOff /> : <FiEye />}
+                </button>
+              </div>
+            </div>
 
-<p className="mt-2 text-sm text-slate-300">
-  Start building your AI-powered career workspace.
-</p>
+            <div className="cf-password-checks" aria-live="polite">
+              {passwordChecks.map((check) => (
+                <span key={check.label} className={check.valid ? "is-valid" : ""}>
+                  {check.valid ? <FiCheck /> : <i />}
+                  {check.label}
+                </span>
+              ))}
+            </div>
 
-        <label className="mt-6 block text-sm font-semibold text-slate-200">
-          Name
-          <input
-            required
-            autoComplete="name"
-            className="mt-2 w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-white outline-none focus:border-blue-500 outline-none focus:border-sky-500 focus:ring-4 focus:ring-sky-100"
-            name="name"
-            type="text"
-            value={formData.name}
-            onChange={handleChange}
-          />
-        </label>
+            {formData.confirmPassword &&
+              formData.confirmPassword !== formData.password && (
+                <span className="cf-password-error" role="status">
+                  Passwords do not match yet.
+                </span>
+              )}
 
-        <label className="mt-4 block text-sm font-semibold text-slate-200">
-          Email
-          <input
-            required
-            autoComplete="email"
-            className="mt-2 w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-white outline-none focus:border-blue-500 outline-none focus:border-sky-500 focus:ring-4 focus:ring-sky-100"
-            name="email"
-            type="email"
-            value={formData.email}
-            onChange={handleChange}
-          />
-        </label>
+            <button
+              className="cf-auth-submit"
+              type="submit"
+              disabled={isSubmitting}
+              aria-busy={isSubmitting}
+            >
+              <span>{isSubmitting ? "Creating workspace..." : "Create Account"}</span>
+              <FiArrowRight />
+            </button>
+          </form>
 
-        <label className="mt-4 block text-sm font-semibold text-slate-200">
-          Password
-          <input
-            required
-            autoComplete="new-password"
-            className="mt-2 w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-white outline-none focus:border-blue-500 outline-none focus:border-sky-500 focus:ring-4 focus:ring-sky-100"
-            minLength={6}
-            name="password"
-            type="password"
-            value={formData.password}
-            onChange={handleChange}
-          />
-        </label>
-<label className="mt-4 block text-sm font-semibold text-slate-200">
+          <div className="cf-auth-divider">
+            <span>or register with</span>
+          </div>
 
-  Confirm Password
+          <GoogleAuthButton />
 
-  <input
-    required
-    className="mt-2 w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-white outline-none focus:border-blue-500"
-    name="confirmPassword"
-    type={
-      showConfirmPassword
-        ? "text"
-        : "password"
-    }
-    value={formData.confirmPassword}
-    onChange={handleChange}
-  />
-
-</label>
-        <button
-          className="mt-6 w-full rounded-lg mt-6 w-full rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 px-4 py-3 font-bold text-white transition hover:scale-105 disabled:opacity-60 px-4 py-3 font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
-          disabled={isSubmitting}
-          type="submit"
-        >
-          {isSubmitting ? "Creating..." : "Create account"}
-        </button>
-
-        <p className="mt-5 text-center text-sm text-slate-300">
-          Already have an account?{" "}
-          <Link className="font-semibold text-blue-400 hover:text-blue-300 hover:text-sky-800" to="/login">
-            Login
-          </Link>
-        </p>
-      </form>
+          <p className="cf-auth-switch">
+            Already have an account? <Link to="/login">Sign in</Link>
+          </p>
+        </div>
       </section>
     </main>
-  )
+  );
 }
-
-export default Signup

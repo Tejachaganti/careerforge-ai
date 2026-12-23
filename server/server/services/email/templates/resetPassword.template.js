@@ -1,4 +1,16 @@
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 const resetPasswordTemplate = ({ name, resetLink }) => {
+  const safeName = escapeHtml(String(name || "").trim() || "there");
+  const safeResetLink = escapeHtml(String(resetLink || "").trim());
+
   return `
   <!DOCTYPE html>
   <html>
@@ -22,7 +34,7 @@ const resetPasswordTemplate = ({ name, resetLink }) => {
                                   CareerForge AI
                               </h2>
 
-                              <p>Hi <strong>${name}</strong>,</p>
+                              <p>Hi <strong>${safeName}</strong>,</p>
 
                               <p>
                                   We received a request to reset your password.
@@ -34,7 +46,7 @@ const resetPasswordTemplate = ({ name, resetLink }) => {
 
                               <p style="text-align:center;margin:35px 0;">
 
-                                  <a href="${resetLink}"
+                                  <a href="${safeResetLink}"
                                      style="
                                         background:#2563eb;
                                         color:white;

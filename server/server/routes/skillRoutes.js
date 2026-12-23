@@ -1,26 +1,28 @@
-const express = require("express")
-
-const router = express.Router()
-
-const multer = require("multer")
-
-const upload = multer()
+const express = require("express");
+const router = express.Router();
 
 const {
   extractSkills,
-} = require(
-  "../controllers/skillController"
-)
+  getSkillProgress,
+} = require("../controllers/skillController");
 
 const {
   protect,
-} = require("../middleware/authMiddleware")
+} = require("../middleware/authMiddleware");
+
+const {
+  resumeUpload,
+  handleResumeUploadError,
+} = require("../middleware/resumeUpload");
+
+router.get("/progress", protect, getSkillProgress);
 
 router.post(
   "/extract-skills",
   protect,
-  upload.single("resume"),
+  resumeUpload,
+  handleResumeUploadError,
   extractSkills
-)
+);
 
-module.exports = router
+module.exports = router;

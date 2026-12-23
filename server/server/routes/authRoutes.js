@@ -6,8 +6,10 @@ const {
   signup,
   login,
   changePassword,
-   resetPassword,
+  resetPassword,
   forgotPassword,
+  getGoogleConfig,
+  googleAuth,
 } = require('../controllers/authController')
 
 const {
@@ -17,6 +19,9 @@ const {
 router.post('/signup', signup)
 
 router.post('/login', login)
+
+router.get('/google/config', getGoogleConfig)
+router.post('/google', googleAuth)
 
 router.post('/forgot-password', forgotPassword)
 router.post(

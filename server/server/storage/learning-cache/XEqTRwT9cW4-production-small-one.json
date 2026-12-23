@@ -1,0 +1,15 @@
+{
+  "videoId": "XEqTRwT9cW4-production-small-one",
+  "sections": {
+    "0": {
+      "sectionIndex": 0,
+      "sectionNumber": 1,
+      "startTime": "00:00:00",
+      "endTime": "00:03:50",
+      "startSeconds": 0,
+      "endSeconds": 230.24,
+      "summary": "MAIN TOPIC:\nIntroduction to Data and Its Relevance\n\nKEY CONCEPTS:\n- Definition of Data: Any kind of information that can be quantified or categorized.\n- Personal Data: Information related to an individual, such as name, age, weight, salary, and expenses.\n\nIMPORTANT EXPLANATIONS:\n- Data encompasses various aspects of daily life, including personal details and financial information.\n- While data is abundant in everyday life, its practical application often requires organization and storage for analysis.\n\nEXAMPLES:\n- Personal data examples include name, age, weight, salary, monthly expenses, vehicle number, and favorite movie.\n- Monthly expenses can be stored in an Excel sheet for better management and analysis.\n\nPRACTICAL POINTS:\n- Organizing personal data in tools like Excel can facilitate tracking and analysis of financial information.\n- Understanding the types of data one interacts with can help in leveraging it for decision-making.\n\nSECTION TAKEAWAY:\nData is a fundamental aspect of everyday life, encompassing various personal and financial details. Proper organization and storage of this data, such as using Excel, can enhance its utility for personal management and analysis."
+    }
+  },
+  "finalSummary": null
+}

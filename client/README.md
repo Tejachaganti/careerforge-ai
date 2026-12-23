@@ -1,16 +1,30 @@
-# React + Vite
+﻿# CareerForge AI client
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The client is the React 19 single page application. It uses Vite, React Router, Tailwind CSS, and a shared design system. Route pages are lazy-loaded; curriculum data is emitted in separate production chunks.
 
-Currently, two official plugins are available:
+## Setup
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Install dependencies from the repository root with `npm install --prefix client`, then set `VITE_API_URL` in `client/.env.local` to the API base URL, for example `http://localhost:5000/api`. See the root [README](../README.md) for the complete local setup and provider configuration.
 
-## React Compiler
+## Commands
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Run these from `client/`:
 
-## Expanding the ESLint configuration
+```bash
+npm run dev
+npm test
+npm run lint
+npm run build
+npm run preview
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+The test suite uses Vitest, jsdom, and React Testing Library. Its current verified count and known release gaps are recorded in [V2_READINESS.md](../V2_READINESS.md).
+
+## Structure
+
+- `src/App.jsx` defines public, protected, and compatibility routes.
+- `src/layouts/` contains the authenticated application shell.
+- `src/pages/` contains route-level workspaces.
+- `src/components/` contains reusable UI and feature components.
+- `src/services/` contains API clients and client-side domain logic.
+- `src/test/` contains client integration and component tests.
