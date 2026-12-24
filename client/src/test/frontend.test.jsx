@@ -7300,12 +7300,9 @@ describe("Frontend Automated Test Suite — CareerForge AI", () => {
       );
 
       const googleBtn = await screen.findByRole("button", { name: /continue with google/i });
-      expect(screen.queryByTestId("google-config-note")).not.toBeInTheDocument();
-
-      fireEvent.click(googleBtn);
-
       const note = await screen.findByTestId("google-config-note");
       expect(note).toBeInTheDocument();
+      expect(googleBtn).toBeDisabled();
       expect(note).toHaveTextContent(
         "Google sign-in is not configured for this environment. Use your email and password, or contact your administrator."
       );

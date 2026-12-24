@@ -7,6 +7,161 @@ import api, { getApiError } from "../../services/api";
 
 const GIS_SCRIPT_ID = "google-identity-services-client";
 
+let googleScriptLoadPromise = null;
+let initializedGoogleApi = null;
+let initializedClientId = null;
+const credentialHandlers = new Map();
+let activeCredentialOwner = null;
+let discardNextCredential = false;
+
+function getGoogleIdentityApi() {
+  return window.google?.accounts?.id || null;
+}
+
+function dispatchGoogleCredential(response) {
+  if (discardNextCredential) {
+    discardNextCredential = false;
+    return;
+  }
+
+  const owner = activeCredentialOwner;
+  activeCredentialOwner = null;
+  if (!owner) return;
+  credentialHandlers.get(owner)?.(response);
+}
+
+function registerCredentialHandler(owner, callback) {
+  credentialHandlers.set(owner, callback);
+}
+
+function releaseCredentialHandler(owner, discardPending = true) {
+  credentialHandlers.delete(owner);
+  if (activeCredentialOwner === owner) {
+    activeCredentialOwner = null;
+    // GIS does not include an attempt ID in credential responses. Discard one
+    // late response before allowing another component to own a credential.
+    if (discardPending) discardNextCredential = true;
+  }
+}
+
+function beginCredentialAttempt(owner) {
+  if (discardNextCredential) return false;
+  if (activeCredentialOwner && activeCredentialOwner !== owner) return false;
+  activeCredentialOwner = owner;
+  return true;
+}
+
+function endCredentialAttempt(owner) {
+  if (activeCredentialOwner === owner) activeCredentialOwner = null;
+}
+
+function loadGoogleIdentityServices() {
+  const loadedApi = getGoogleIdentityApi();
+  if (loadedApi) return Promise.resolve(loadedApi);
+
+  if (googleScriptLoadPromise) {
+    return googleScriptLoadPromise.then(() => {
+      const currentApi = getGoogleIdentityApi();
+      if (currentApi) return currentApi;
+      googleScriptLoadPromise = null;
+      return loadGoogleIdentityServices();
+    });
+  }
+
+  let script = document.getElementById(GIS_SCRIPT_ID);
+  if (script?.dataset.careerforgeGisState === "failed") {
+    script.remove();
+    script = null;
+  }
+
+  if (!script) {
+    script = document.createElement("script");
+    script.id = GIS_SCRIPT_ID;
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    script.dataset.careerforgeGisState = "loading";
+  }
+
+  const scriptElement = script;
+  googleScriptLoadPromise = new Promise((resolve, reject) => {
+    let settled = false;
+
+    const cleanupListeners = () => {
+      scriptElement.removeEventListener("load", onLoad);
+      scriptElement.removeEventListener("error", onError);
+    };
+
+    const onLoad = () => {
+      if (settled) return;
+      settled = true;
+      cleanupListeners();
+      const identityApi = getGoogleIdentityApi();
+      if (!identityApi) {
+        scriptElement.dataset.careerforgeGisState = "failed";
+        reject(new Error("Google Identity Services did not initialize."));
+        return;
+      }
+      scriptElement.dataset.careerforgeGisState = "loaded";
+      resolve(identityApi);
+    };
+
+    const onError = () => {
+      if (settled) return;
+      settled = true;
+      cleanupListeners();
+      scriptElement.dataset.careerforgeGisState = "failed";
+      reject(new Error("Google Identity Services failed to load."));
+    };
+
+    scriptElement.addEventListener("load", onLoad);
+    scriptElement.addEventListener("error", onError);
+
+    if (
+      scriptElement.dataset.careerforgeGisState === "loaded" ||
+      scriptElement.readyState === "complete" ||
+      scriptElement.readyState === "loaded"
+    ) {
+      onLoad();
+      return;
+    }
+
+    if (!scriptElement.isConnected) {
+      (document.head || document.body).appendChild(scriptElement);
+    }
+  }).catch((error) => {
+    if (scriptElement.dataset.careerforgeGisState === "failed") {
+      scriptElement.remove();
+    }
+    googleScriptLoadPromise = null;
+    throw error;
+  });
+
+  return googleScriptLoadPromise;
+}
+
+function initializeGoogleIdentityServices(clientId, callback, owner) {
+  const identityApi = getGoogleIdentityApi();
+  if (!identityApi) {
+    throw new Error("Google Identity Services is not available.");
+  }
+
+  registerCredentialHandler(owner, callback);
+
+  if (initializedGoogleApi !== identityApi || initializedClientId !== clientId) {
+    identityApi.initialize({
+      client_id: clientId,
+      callback: dispatchGoogleCredential,
+      cancel_on_tap_outside: true,
+      auto_select: false,
+    });
+    initializedGoogleApi = identityApi;
+    initializedClientId = clientId;
+  }
+
+  return identityApi;
+}
+
 export default function GoogleAuthButton({
   onSuccess,
   onError,
@@ -18,46 +173,23 @@ export default function GoogleAuthButton({
   const { loginWithGoogle } = useAuth();
   const { showToast } = useToast();
 
-  const [configured, setConfigured] = useState(
-    typeof propConfigured === "boolean" ? propConfigured : null
-  );
-  const [clientId, setClientId] = useState(propClientId || null);
+  const [initializationState, setInitializationState] = useState("loading_config");
+  const [initializationMessage, setInitializationMessage] = useState("");
+  const [clientId, setClientId] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showConfigNote, setShowConfigNote] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
-
+  const [retryCount, setRetryCount] = useState(0);
   const gisHiddenRef = useRef(null);
+  const mountedRef = useRef(false);
+  const credentialOwnerRef = useRef(Symbol("google-auth-button"));
 
-  const effectiveConfigured =
-    typeof propConfigured === "boolean" ? propConfigured : configured;
-  const effectiveClientId = propClientId || clientId;
-
-  // 1. Fetch Google Auth configuration from backend
   useEffect(() => {
-    if (typeof propConfigured === "boolean") return;
-
-    let isMounted = true;
-    const fetchConfig = async () => {
-      try {
-        const { data } = await api.get("/auth/google/config");
-        if (!isMounted) return;
-        const configData = data?.data || data || {};
-        setConfigured(Boolean(configData.configured && configData.clientId));
-        setClientId(configData.clientId || null);
-      } catch {
-        if (!isMounted) return;
-        setConfigured(false);
-        setClientId(null);
-      }
-    };
-
-    fetchConfig();
+    mountedRef.current = true;
     return () => {
-      isMounted = false;
+      mountedRef.current = false;
     };
-  }, [propConfigured]);
+  }, []);
 
-  // 2. Handle verified credential callback
   const handleCredentialResponse = useCallback(
     async (response) => {
       if (!response || !response.credential) {
@@ -68,11 +200,13 @@ export default function GoogleAuthButton({
         return;
       }
 
+      if (!mountedRef.current) return;
       setIsSubmitting(true);
       setErrorMessage(null);
 
       try {
         const result = await loginWithGoogle(response.credential);
+        if (!mountedRef.current) return;
         showToast({
           message: "Welcome back! Google sign-in successful.",
           type: "success",
@@ -85,6 +219,7 @@ export default function GoogleAuthButton({
           navigate(destination, { replace: true });
         }
       } catch (err) {
+        if (!mountedRef.current) return;
         const msg = getApiError(
           err,
           "Google authentication failed. Please try again or use email and password."
@@ -93,31 +228,80 @@ export default function GoogleAuthButton({
         showToast({ message: msg, type: "error" });
         if (onError) onError(err);
       } finally {
-        setIsSubmitting(false);
+        if (mountedRef.current) setIsSubmitting(false);
       }
     },
     [loginWithGoogle, showToast, onSuccess, location.state, navigate, onError]
   );
 
-  // 3. Load GIS Script & Initialize when configured
   useEffect(() => {
-    if (!effectiveConfigured || !effectiveClientId) return;
-
     let isMounted = true;
+    const owner = credentialOwnerRef.current;
 
-    const initializeGis = () => {
-      if (!window.google?.accounts?.id) return;
+    const failConfiguration = (message) => {
+      if (!isMounted) return;
+      setClientId(null);
+      setInitializationMessage(message);
+      setInitializationState("configuration_error");
+    };
+
+    const initialize = async () => {
+      setErrorMessage(null);
+      setInitializationMessage("");
+
+      let resolvedClientId;
+      if (typeof propConfigured === "boolean") {
+        if (!propConfigured) {
+          failConfiguration(
+            "Google sign-in is not configured for this environment. Use your email and password, or contact your administrator."
+          );
+          return;
+        }
+        resolvedClientId = String(propClientId || "").trim();
+      } else {
+        setInitializationState("loading_config");
+        try {
+          const response = await api.get("/auth/google/config");
+          if (!isMounted) return;
+          const configData = response?.data?.data || response?.data || {};
+          resolvedClientId = String(propClientId || configData.clientId || "").trim();
+          if (configData.configured !== true || !resolvedClientId) {
+            failConfiguration(
+              "Google sign-in is not configured for this environment. Use your email and password, or contact your administrator."
+            );
+            return;
+          }
+        } catch {
+          failConfiguration(
+            "Google sign-in configuration could not be reached. Check your connection and retry."
+          );
+          return;
+        }
+      }
+
+      if (!resolvedClientId) {
+        failConfiguration(
+          "Google sign-in is not configured for this environment. Use your email and password, or contact your administrator."
+        );
+        return;
+      }
+
+      if (!isMounted) return;
+      setClientId(resolvedClientId);
+      setInitializationState("loading_google_script");
 
       try {
-        window.google.accounts.id.initialize({
-          client_id: effectiveClientId,
-          callback: handleCredentialResponse,
-          cancel_on_tap_outside: true,
-          auto_select: false,
-        });
+        await loadGoogleIdentityServices();
+        if (!isMounted) return;
 
+        const identityApi = initializeGoogleIdentityServices(
+          resolvedClientId,
+          handleCredentialResponse,
+          owner
+        );
         if (gisHiddenRef.current) {
-          window.google.accounts.id.renderButton(gisHiddenRef.current, {
+          gisHiddenRef.current.replaceChildren();
+          identityApi.renderButton(gisHiddenRef.current, {
             theme: "outline",
             size: "large",
             type: "standard",
@@ -127,75 +311,82 @@ export default function GoogleAuthButton({
             width: 320,
           });
         }
-      } catch (err) {
-        console.warn("GIS initialization warning:", err);
+
+        setInitializationState("ready");
+      } catch {
+        releaseCredentialHandler(owner);
+        if (!isMounted) return;
+        setInitializationMessage(
+          "Google sign-in could not load. Check your connection and retry."
+        );
+        setInitializationState("script_error");
       }
     };
 
-    if (window.google?.accounts?.id) {
-      initializeGis();
-      return;
-    }
-
-    let script = document.getElementById(GIS_SCRIPT_ID);
-    if (!script) {
-      script = document.createElement("script");
-      script.id = GIS_SCRIPT_ID;
-      script.src = "https://accounts.google.com/gsi/client";
-      script.async = true;
-      script.defer = true;
-      script.onload = () => {
-        if (isMounted) initializeGis();
-      };
-      script.onerror = () => {
-        if (isMounted) {
-          console.warn("Failed to load Google Identity Services script.");
-        }
-      };
-      document.body.appendChild(script);
-    } else {
-      script.addEventListener("load", initializeGis);
-      return () => {
-        script.removeEventListener("load", initializeGis);
-      };
-    }
+    void initialize();
 
     return () => {
       isMounted = false;
+      releaseCredentialHandler(owner);
     };
-  }, [effectiveConfigured, effectiveClientId, handleCredentialResponse]);
+  }, [
+    propConfigured,
+    propClientId,
+    retryCount,
+    handleCredentialResponse,
+  ]);
 
-  // 4. Button click handler
   const handleClick = () => {
-    if (!effectiveConfigured) {
-      setShowConfigNote(true);
+    if (initializationState !== "ready") return;
+
+    const owner = credentialOwnerRef.current;
+    if (!beginCredentialAttempt(owner)) {
+      setErrorMessage("Another Google sign-in attempt is in progress. Please try again shortly.");
+      return;
+    }
+    setErrorMessage(null);
+
+    const identityApi = getGoogleIdentityApi();
+    if (!identityApi) {
+      releaseCredentialHandler(owner, false);
+      setInitializationMessage(
+        "Google sign-in could not load. Check your connection and retry."
+      );
+      setInitializationState("script_error");
       return;
     }
 
-    if (window.google?.accounts?.id) {
-      // Trigger prompt
-      window.google.accounts.id.prompt((notification) => {
+    try {
+      identityApi.prompt((notification) => {
+        if (notification.isDismissedMoment?.()) {
+          endCredentialAttempt(owner);
+          return;
+        }
         if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-          const innerBtn = gisHiddenRef.current?.querySelector("div[role=button]");
-          if (innerBtn) {
-            innerBtn.click();
-          }
+          const innerButton = gisHiddenRef.current?.querySelector("div[role=button]");
+          innerButton?.click();
         }
       });
 
-      // Also trigger inner rendered button directly
-      const innerBtn = gisHiddenRef.current?.querySelector("div[role=button]");
-      if (innerBtn) {
-        innerBtn.click();
-      }
-    } else {
-      setShowConfigNote(true);
+    } catch {
+      releaseCredentialHandler(owner, false);
+      setInitializationMessage(
+        "Google sign-in could not load. Check your connection and retry."
+      );
+      setInitializationState("script_error");
     }
   };
 
+  const isReady = initializationState === "ready" && Boolean(clientId);
+  const loadingMessage =
+    initializationState === "loading_config"
+      ? "Checking Google sign-in availability…"
+      : initializationState === "loading_google_script"
+        ? "Loading Google sign-in…"
+        : "";
+
   return (
     <div className="cf-google-auth-wrap" data-testid="google-auth-wrap">
-      {/* Hidden GIS container for Google Identity Services renderer */}
       <div
         ref={gisHiddenRef}
         aria-hidden="true"
@@ -217,21 +408,49 @@ export default function GoogleAuthButton({
         className="cf-google-auth"
         data-testid="google-auth-button"
         onClick={handleClick}
-        disabled={isSubmitting}
+        disabled={isSubmitting || !isReady}
         aria-label="Continue with Google"
       >
         <FcGoogle aria-hidden="true" />
         <span>{isSubmitting ? "Signing in with Google..." : "Continue with Google"}</span>
       </button>
 
-      {showConfigNote && (
+      {loadingMessage && (
+        <p className="cf-google-config-note" role="status" data-testid="google-auth-status">
+          {loadingMessage}
+        </p>
+      )}
+
+      {initializationState === "configuration_error" && (
         <p
           className="cf-google-config-note"
-          role="status"
+          role="alert"
           data-testid="google-config-note"
         >
-          Google sign-in is not configured for this environment. Use your email and password, or contact your administrator.
+          {initializationMessage}
         </p>
+      )}
+
+      {initializationState === "script_error" && (
+        <p
+          className="cf-google-config-note is-error"
+          role="alert"
+          data-testid="google-script-note"
+        >
+          {initializationMessage}
+        </p>
+      )}
+
+      {(initializationState === "configuration_error" ||
+        initializationState === "script_error") && (
+        <button
+          type="button"
+          className="cf-google-auth-retry"
+          data-testid="google-auth-retry"
+          onClick={() => setRetryCount((count) => count + 1)}
+        >
+          Retry Google sign-in
+        </button>
       )}
 
       {errorMessage && (
