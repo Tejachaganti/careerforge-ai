@@ -3,12 +3,16 @@
 const JobApplication = require("../models/JobApplication");
 
 class JobApplicationRepository {
+  constructor({ model = JobApplication } = {}) {
+    this.model = model;
+  }
+
   async create(data) {
-    return JobApplication.create(data);
+    return this.model.create(data);
   }
 
   async findById(id, userId) {
-    return JobApplication.findOne({
+    return this.model.findOne({
       _id: id,
       userId,
     });
@@ -23,14 +27,14 @@ class JobApplicationRepository {
       filter.status = status;
     }
 
-    return JobApplication
+    return this.model
       .find(filter)
       .sort({ createdAt: -1 })
       .limit(limit);
   }
 
   async findByJobId(jobId, userId) {
-    return JobApplication.findOne({
+    return this.model.findOne({
       jobId,
       userId,
     });
@@ -42,7 +46,7 @@ class JobApplicationRepository {
     status,
     extra = {}
   ) {
-    return JobApplication.findOneAndUpdate(
+    return this.model.findOneAndUpdate(
       {
         _id: id,
         userId,
@@ -61,7 +65,7 @@ class JobApplicationRepository {
   }
 
   async updateApplication(id, userId, updates = {}) {
-    return JobApplication.findOneAndUpdate(
+    return this.model.findOneAndUpdate(
       { _id: id, userId },
       { $set: updates },
       { new: true, runValidators: true }
@@ -69,7 +73,7 @@ class JobApplicationRepository {
   }
 
   async updateById(id, userId, data) {
-    return JobApplication.findOneAndUpdate(
+    return this.model.findOneAndUpdate(
       {
         _id: id,
         userId,
@@ -85,7 +89,7 @@ class JobApplicationRepository {
   }
 
   async deleteById(id, userId) {
-    return JobApplication.findOneAndDelete({
+    return this.model.findOneAndDelete({
       _id: id,
       userId,
     });

@@ -10,6 +10,20 @@ const {
   buildLearningContext,
   generateDynamicTopic,
   recordDynamicKnowledgeCheck,
+  listTutorConversations,
+  getTutorConversation,
+  createTutorConversation,
+  sendTutorMessage,
+  createTutorActivity,
+  listStructuredLearning,
+  getStructuredLearning,
+  generateLearningPath,
+  generateStructuredCourse,
+  enrollCatalogCourse,
+  enrollCatalogPath,
+  enrollStructuredLearning,
+  completeStructuredLesson,
+  assessStructuredCourse,
 } = require("../controllers/learningAgentController");
 
 const {
@@ -53,6 +67,22 @@ router.get(
 
 router.post("/topic/generate", generateDynamicTopic);
 router.post("/topic/progress", recordDynamicKnowledgeCheck);
+
+router.get("/conversation", listTutorConversations);
+router.post("/conversation", createTutorConversation);
+router.get("/conversation/:sessionId", getTutorConversation);
+router.post("/conversation/:sessionId/message", sendTutorMessage);
+router.post("/conversation/:sessionId/activity", createTutorActivity);
+
+router.get("/structured", listStructuredLearning);
+router.post("/structured/path/generate", generateLearningPath);
+router.post("/structured/course/generate", generateStructuredCourse);
+router.post("/structured/enroll/catalog", enrollCatalogCourse);
+router.post("/structured/enroll/path-catalog", enrollCatalogPath);
+router.get("/structured/:sessionId", getStructuredLearning);
+router.post("/structured/:sessionId/enroll", enrollStructuredLearning);
+router.post("/structured/:sessionId/lesson/complete", completeStructuredLesson);
+router.post("/structured/:sessionId/assessment", assessStructuredCourse);
 
 router.post(
   "/practice/start",

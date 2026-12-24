@@ -3,6 +3,7 @@
 const { profileRepository } = require("../../repositories/profile.repository");
 const { resumeRepository } = require("../../repositories/resume.repository");
 const { jobRepository } = require("../../repositories/job.repository");
+const { jobApplicationRepository } = require("../../repositories/jobApplication.repository");
 const GitHubAnalysis = require("../../models/GitHubAnalysis");
 const LinkedInAnalysis = require("../../models/LinkedInAnalysis");
 const PortfolioAnalysis = require("../../models/PortfolioAnalysis");
@@ -13,11 +14,62 @@ const { learningProgressService } = require("../learning/learningProgress.servic
 const { communicationPerformanceService } = require("../communication/communicationPerformance.service");
 const { buildCodingPerformance } = require("./adapters/codingPerformance.adapter");
 const { buildLearningEvidence } = require("./adapters/learningEvidence.adapter");
-const { careerEvidenceService } = require("./careerEvidence.service");
+const { careerEvidenceService, normalizeSkill: normalizeEvidenceSkill } = require("./careerEvidence.service");
 
 function normalizeSkills(value) {
-  if (Array.isArray(value)) return value.map((skill) => String(skill).trim()).filter(Boolean);
+  if (Array.isArray(value)) return value.filter((skill) => typeof skill === "string").map((skill) => skill.trim()).filter(Boolean);
   return typeof value === "string" ? value.split(",").map((skill) => skill.trim()).filter(Boolean) : [];
+}
+
+function buildSkillEvidence(profileSkills, graphSkills) {
+  const bySkill = new Map();
+  for (const item of graphSkills) {
+    if (!item || typeof item !== "object") continue;
+    const key = item.normalizedSkill || normalizeEvidenceSkill(item.skill);
+    if (!key) continue;
+    const current = bySkill.get(key);
+    if (!current) {
+      bySkill.set(key, {
+        ...item,
+        skill: item.skill || key,
+        normalizedSkill: key,
+        sources: [...new Set(item.sources || [])],
+        evidence: [...(item.evidence || [])],
+      });
+      continue;
+    }
+    current.sources = [...new Set([...current.sources, ...(item.sources || [])])];
+    const evidenceKeys = new Set(current.evidence.map((entry) => `${entry.source || ""}:${entry.detail || ""}`));
+    for (const entry of item.evidence || []) {
+      const evidenceKey = `${entry.source || ""}:${entry.detail || ""}`;
+      if (!evidenceKeys.has(evidenceKey)) current.evidence.push(entry);
+    }
+    const strengths = new Set([current.strength, item.strength].filter(Boolean));
+    if (strengths.size > 1) current.evidenceStrengths = [...strengths];
+    current.confidence = Math.max(Number(current.confidence || 0), Number(item.confidence || 0));
+  }
+
+  for (const rawSkill of profileSkills) {
+    const key = normalizeEvidenceSkill(rawSkill);
+    if (!key) continue;
+    const current = bySkill.get(key) || {
+      skill: rawSkill,
+      normalizedSkill: key,
+      sources: [],
+      evidence: [],
+      strength: "MENTIONED",
+      confidence: 0.5,
+      count: 0,
+    };
+    if (!current.sources.includes("profile")) current.sources.push("profile");
+    if (!current.evidence.some((item) => item.source === "profile")) {
+      current.evidence.push({ source: "profile", detail: "Declared in candidate user profile", confidence: 0.6, hasArtifact: false });
+    }
+    current.count = current.sources.length;
+    bySkill.set(key, current);
+  }
+
+  return [...bySkill.values()];
 }
 
 function normalizePerformance(source, result) {
@@ -41,6 +93,7 @@ class CareerContextService {
     profiles = profileRepository,
     resumes = resumeRepository,
     jobs = jobRepository,
+    applications = jobApplicationRepository,
     practice = practicePerformanceService,
     interview = interviewPerformanceService,
     learning = learningProgressService,
@@ -55,6 +108,7 @@ class CareerContextService {
       profiles,
       resumes,
       jobs,
+      applications,
       practice,
       interview,
       learning,
@@ -74,6 +128,7 @@ class CareerContextService {
       profile,
       resumes,
       jobs,
+      applications,
       practiceResult,
       interviewResult,
       communicationResult,
@@ -85,6 +140,7 @@ class CareerContextService {
       this.profiles.findByUserId(userId),
       this.resumes.listByUser(userId, 10),
       this.jobs.listByUser(userId, 50),
+      this.applications.listByUser(userId, { limit: 50 }),
       this.practice.analyze(userId),
       this.interview.analyze(userId),
       this.communication.analyze(userId),
@@ -95,7 +151,11 @@ class CareerContextService {
     ]);
 
     const latestResume = resumes?.[0] || null;
-    const skills = normalizeSkills(profile?.skills);
+    const evidenceGraph = await this.careerEvidence.getEvidenceGraph(userId).catch(() => null);
+    const profileSkills = normalizeSkills(profile?.skills);
+    const graphSkills = Array.isArray(evidenceGraph?.skills) ? evidenceGraph.skills : [];
+    const skillEvidence = buildSkillEvidence(profileSkills, graphSkills);
+    const skills = [...new Set(skillEvidence.map((item) => item.normalizedSkill || normalizeEvidenceSkill(item.skill)).filter(Boolean))];
 
     // Canonical target role resolution: profile -> careerGoal -> resume analysis -> null
     let targetRole = null;
@@ -119,6 +179,7 @@ class CareerContextService {
       userId,
       targetRole: targetRole || "General",
       learningPlan: skills.map((skill) => ({ skill })),
+      persist: false,
     });
 
     const coding = buildCodingPerformance(codingSubmissions.map((submission) => ({ ...submission, problem: submission.problemId })));
@@ -138,6 +199,8 @@ class CareerContextService {
       careerGoal: targetRole,
       targetRole,
       targetRoleSource,
+      skills,
+      skillEvidence,
       profile: {
         exists: Boolean(profile),
         personal: {
@@ -152,6 +215,7 @@ class CareerContextService {
           portfolio: profile?.portfolio || null,
         },
         skills,
+        skillEvidence,
         careerGoal: targetRole,
         targetRole,
         targetRoleSource,
@@ -179,8 +243,23 @@ class CareerContextService {
           appliedDate: job.appliedDate,
         })),
       },
+      applications: {
+        count: applications?.length || 0,
+        items: (applications || []).map((application) => ({
+          id: String(application._id),
+          jobId: application.jobId,
+          company: application.job?.company || "",
+          role: application.job?.title || "",
+          location: application.job?.location || "",
+          status: application.status,
+          createdAt: application.createdAt || null,
+          approvedAt: application.approvedAt || null,
+          submittedAt: application.submittedAt || null,
+        })),
+      },
       declaredEvidence: {
         skills,
+        skillEvidence,
         careerGoal: targetRole,
         targetRole,
         targetRoleSource,
@@ -206,20 +285,20 @@ class CareerContextService {
       github: verified.github,
       linkedin: verified.linkedin,
       portfolio: verified.portfolio,
-      evidenceGraph: await this.careerEvidence.getEvidenceGraph(userId).catch(() => null),
-      completeness: this.calculateCompleteness({ profile, latestResume, jobs }),
+      evidenceGraph,
+      completeness: this.calculateCompleteness({ profile, latestResume, jobs, applications }),
     };
   }
 
 
-  calculateCompleteness({ profile, latestResume, jobs }) {
+  calculateCompleteness({ profile, latestResume, jobs, applications }) {
     const checks = [
       profile,
       profile?.fullName,
       normalizeSkills(profile?.skills).length,
       profile?.careerGoal || profile?.targetRole,
       latestResume,
-      jobs?.length,
+      jobs?.length || applications?.length,
     ];
     const completed = checks.filter(Boolean).length;
     return { completed, total: checks.length, percentage: Math.round((completed / checks.length) * 100) };

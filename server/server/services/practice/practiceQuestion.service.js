@@ -126,6 +126,13 @@ function normalizeTopic(type, topic) {
   return TYPE_TOPICS[type]?.[0] || "General";
 }
 
+function resolvePracticeAIMode() {
+  const configuredMode = String(process.env.PRACTICE_AI_MODE || "").toLowerCase().trim();
+  if (["curated", "ai", "hybrid"].includes(configuredMode)) return configuredMode;
+  if (process.env.NODE_ENV === "test" || process.env.NODE_TEST_CONTEXT) return "curated";
+  return process.env.OPENROUTER_API_KEY ? "hybrid" : "curated";
+}
+
 function extractJson(text) {
   if (!text || typeof text !== "string") {
     throw new Error("AI returned an empty response.");
@@ -171,6 +178,7 @@ function buildPrompt({
   count,
   careerGoal,
   skills,
+  weakAreas = [],
   excludedIds = [],
   excludedConcepts = [],
 }) {
@@ -188,8 +196,9 @@ Generate exactly ${count} realistic, high-quality, domain-specific practice ques
 Practice type: ${type}
 Topic: ${topic}
 Difficulty: ${difficulty}
-Target Role: ${careerGoal || "Frontend Developer"}
-User Skills: ${Array.isArray(skills) ? skills.join(", ") : "Not specified"}
+Target Role: ${careerGoal || "Not specified"}
+User Skills: ${Array.isArray(skills) && skills.length ? skills.join(", ") : "Not specified"}
+Verified weak areas to reinforce: ${Array.isArray(weakAreas) && weakAreas.length ? weakAreas.slice(0, 8).join(", ") : "No verified weak areas available"}
 ${conceptsSection}
 
 CRITICAL RULES:
@@ -199,17 +208,20 @@ CRITICAL RULES:
 4. Provide exactly 4 plausible, distinct options per question.
 5. The correctAnswer MUST exactly match one of the 4 options.
 6. Provide a detailed explanation explaining why the correct answer is right.
-7. Do NOT use generic placeholder text or template phrases like "Explain an important concept".
-8. Return ONLY a valid JSON array of objects.
+7. Include concise optionExplanations for each incorrect option, with keys exactly matching the option text. Do not invent user-specific claims.
+8. Do NOT use generic placeholder text or template phrases like "Explain an important concept".
+9. Return ONLY a valid JSON array of objects.
 
 JSON Structure:
 [
   {
     "questionId": "prac_ai_${Date.now()}_1",
     "question": "Clear domain-specific question text",
-    "options": ["Option A", "Option B", "Option C", "Option D"],
-    "correctAnswer": "Exact matching option string",
+    "options": ["Correct option", "Incorrect option A", "Incorrect option B", "Incorrect option C"],
+    "correctAnswer": "Correct option",
     "explanation": "Detailed explanation of why this answer is correct",
+    "optionExplanations": { "Incorrect option A": "Why this option is incorrect", "Incorrect option B": "Why this option is incorrect", "Incorrect option C": "Why this option is incorrect" },
+    "concept": "Specific concept tested",
     "difficulty": "${difficulty}",
     "timeLimitSeconds": ${isCoding ? 900 : 90}
   }
@@ -232,6 +244,7 @@ class PracticeQuestionService {
     count = 10,
     careerGoal,
     skills = [],
+    weakAreas = [],
   }) {
     if (!userId) {
       throw new Error("userId is required.");
@@ -283,9 +296,7 @@ class PracticeQuestionService {
       let rawQuestions = [];
       let source = "curated";
 
-      const practiceAIMode = String(process.env.PRACTICE_AI_MODE || "curated")
-        .toLowerCase()
-        .trim();
+      const practiceAIMode = resolvePracticeAIMode();
 
       // 2. If AI mode is enabled (ai or hybrid), try AI generation with candidate over-generation & semantic deduplication
       if ((practiceAIMode === "ai" || practiceAIMode === "hybrid") && this.ai) {
@@ -299,6 +310,7 @@ class PracticeQuestionService {
             count: candidatesToGenerate,
             careerGoal,
             skills,
+            weakAreas,
             excludedIds,
             excludedConcepts: userHistory.recentSummaries,
           });
@@ -407,6 +419,8 @@ class PracticeQuestionService {
           options: cleanQ.options,
           correctAnswer: cleanQ.correctAnswer,
           explanation: cleanQ.explanation,
+          optionExplanations: cleanQ.optionExplanations || {},
+          concept: cleanQ.concept || cleanQ.skill || normalizedTopic,
           category: cleanQ.category || normalizedType,
           skill: normalizedTopic,
           fingerprint: computeQuestionFingerprint(cleanQ),
@@ -424,6 +438,7 @@ class PracticeQuestionService {
         topic: normalizedTopic,
         difficulty: normalizedDifficulty,
         count: normalizedQuestions.length,
+        source,
         questions: normalizedQuestions,
       };
     })();
@@ -439,6 +454,7 @@ class PracticeQuestionService {
 
 module.exports = {
   TYPE_TOPICS,
+  resolvePracticeAIMode,
   PracticeQuestionService,
   practiceQuestionService: new PracticeQuestionService(),
 };

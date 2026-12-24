@@ -153,7 +153,7 @@ export function MainLayout() {
             className="cf-mobile-scrim"
             onClick={() => setSidebarOpen(false)}
           />
-          <div className="cf-mobile-sidebar" role="dialog" aria-modal="true" aria-label="Mobile Navigation">
+          <div id="careerforge-mobile-navigation" className="cf-mobile-sidebar" role="dialog" aria-modal="true" aria-label="Mobile Navigation">
             <Sidebar closeSidebar={() => setSidebarOpen(false)} preferences={navPreferences} />
           </div>
         </>
@@ -173,6 +173,8 @@ export function MainLayout() {
               className="cf-mobile-menu"
               type="button"
               aria-label="Open navigation"
+              aria-controls="careerforge-mobile-navigation"
+              aria-expanded={sidebarOpen}
               onClick={() => setSidebarOpen(true)}
             >
               <FiMenu />

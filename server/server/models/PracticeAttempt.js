@@ -64,6 +64,17 @@ const questionSchema = new mongoose.Schema(
       default: "",
     },
 
+    optionExplanations: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+
+    concept: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
     codingLanguage: {
       type: String,
       default: null,

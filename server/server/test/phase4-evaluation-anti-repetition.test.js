@@ -34,6 +34,7 @@ describe("Phase 4: Target Role, Evaluation, Anti-Repetition & Real Communication
       };
       const mockResumes = { listByUser: async () => [] };
       const mockJobs = { listByUser: async () => [] };
+      const mockApplications = { listByUser: async () => [] };
       const mockPractice = { analyze: async () => ({ available: false }) };
       const mockInterview = { analyze: async () => ({ available: false }) };
       const mockComm = { analyze: async () => ({ available: false }) };
@@ -47,6 +48,7 @@ describe("Phase 4: Target Role, Evaluation, Anti-Repetition & Real Communication
         profiles: mockProfiles,
         resumes: mockResumes,
         jobs: mockJobs,
+        applications: mockApplications,
         practice: mockPractice,
         interview: mockInterview,
         communication: mockComm,
@@ -72,6 +74,7 @@ describe("Phase 4: Target Role, Evaluation, Anti-Repetition & Real Communication
       };
       const mockResumes = { listByUser: async () => [] };
       const mockJobs = { listByUser: async () => [] };
+      const mockApplications = { listByUser: async () => [] };
       const mockPractice = { analyze: async () => ({ available: false }) };
       const mockInterview = { analyze: async () => ({ available: false }) };
       const mockComm = { analyze: async () => ({ available: false }) };
@@ -85,6 +88,7 @@ describe("Phase 4: Target Role, Evaluation, Anti-Repetition & Real Communication
         profiles: mockProfiles,
         resumes: mockResumes,
         jobs: mockJobs,
+        applications: mockApplications,
         practice: mockPractice,
         interview: mockInterview,
         communication: mockComm,
@@ -193,7 +197,7 @@ describe("Phase 4: Target Role, Evaluation, Anti-Repetition & Real Communication
 
       const practiceService = new PracticeService({ model: mockModel });
 
-      // High score -> advance
+      // One answer in one session is insufficient evidence to advance.
       const highSession = await practiceService.createSession({
         userId: "user_p2",
         type: "technical",
@@ -211,7 +215,8 @@ describe("Phase 4: Target Role, Evaluation, Anti-Repetition & Real Communication
       });
 
       assert.equal(highResult.accuracy, 100);
-      assert.equal(highResult.recommendedDifficulty, "medium");
+      assert.equal(highResult.recommendedDifficulty, "easy");
+      assert.equal(highResult.adaptation.evidenceSufficient, false);
     });
   });
 

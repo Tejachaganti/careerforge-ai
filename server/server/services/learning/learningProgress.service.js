@@ -271,15 +271,20 @@ class LearningProgressService {
     targetRole = null,
     learningPlan = [],
     priorities = [],
+    persist = true,
   } = {}) {
     if (!userId) {
       throw new Error("userId is required.");
     }
 
-    const document = await this.repository.findOrCreate(
-      userId,
-      targetRole
-    );
+    // Callers that only need a snapshot must not create or update progress.
+    const document = persist
+      ? await this.repository.findOrCreate(userId, targetRole)
+      : await this.repository.findByUserId(userId) || {
+          userId,
+          targetRole,
+          skills: [],
+        };
 
     const skillsMap = new Map();
 
@@ -410,15 +415,17 @@ class LearningProgressService {
     );
 
     // Persist verified unified state to MongoDB
-    try {
-      await this.repository.updateByUserId(userId, {
-        skills,
-        overallProgress: Math.min(100, Math.max(0, overallProgress)),
-        totalLearningHours,
-        completedSkills,
-        masteredSkills,
-      });
-    } catch (_) {}
+    if (persist) {
+      try {
+        await this.repository.updateByUserId(userId, {
+          skills,
+          overallProgress: Math.min(100, Math.max(0, overallProgress)),
+          totalLearningHours,
+          completedSkills,
+          masteredSkills,
+        });
+      } catch (_) {}
+    }
 
     return {
       targetRole: targetRole || document.targetRole || null,
@@ -429,6 +436,10 @@ class LearningProgressService {
       masteredSkills,
       skills,
     };
+  }
+
+  async recalculateProgress(options = {}) {
+    return this.getProgress({ ...options, persist: true });
   }
 
   async updateSkillProgress({

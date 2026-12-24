@@ -375,12 +375,14 @@ function extractUserHistorySignatures(pastAttempts = [], { topic = "", type = ""
         createdAt: attempt.createdAt,
       };
 
-      seenQuestions.push(questionRecord);
-
       // Collect concise summaries for AI prompt exclusion if topic/type aligns
       const qTopicNorm = normalizeQuestionText(questionRecord.topic);
       const isTopicMatch = !targetTopicNorm || qTopicNorm.includes(targetTopicNorm) || targetTopicNorm.includes(qTopicNorm);
       const isTypeMatch = !targetTypeNorm || questionRecord.type === targetTypeNorm;
+
+      if (isTopicMatch && isTypeMatch) {
+        seenQuestions.push(questionRecord);
+      }
 
       if (isTopicMatch && isTypeMatch && recentSummaries.length < 20) {
         // Truncate cleanly for prompt efficiency

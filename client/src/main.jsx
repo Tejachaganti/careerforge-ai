@@ -15,6 +15,7 @@ import "./careerforge-landing.css"
 import "./careerforge-responsive.css"
 import "./careerforge-breakpoints.css"
 import "./careerforge-surfaces.css"
+import "./premium-dark.css"
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

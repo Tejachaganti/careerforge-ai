@@ -19,6 +19,76 @@ const learningService = {
     return response.data?.data || null;
   },
 
+  async getTutorConversations() {
+    const response = await api.get("/learning-agent/conversation");
+    return response.data?.data || [];
+  },
+
+  async getTutorConversation(sessionId) {
+    const response = await api.get(`/learning-agent/conversation/${encodeURIComponent(sessionId)}`);
+    return response.data?.data || null;
+  },
+
+  async startTutorConversation({ topic, level = "beginner", courseContext = null }) {
+    const response = await api.post("/learning-agent/conversation", { topic, level, courseContext });
+    return response.data?.data || null;
+  },
+
+  async sendTutorMessage({ sessionId, message }) {
+    const response = await api.post(`/learning-agent/conversation/${encodeURIComponent(sessionId)}/message`, { message });
+    return response.data?.data || null;
+  },
+
+  async createTutorActivity({ sessionId, kind, topic }) {
+    const response = await api.post(`/learning-agent/conversation/${encodeURIComponent(sessionId)}/activity`, { kind, topic });
+    return response.data?.data || null;
+  },
+
+  async getStructuredLearning() {
+    const response = await api.get("/learning-agent/structured");
+    return response.data?.data || [];
+  },
+
+  async getStructuredItem(sessionId) {
+    const response = await api.get(`/learning-agent/structured/${encodeURIComponent(sessionId)}`);
+    return response.data?.data || null;
+  },
+
+  async generateLearningPath({ goal, level = "beginner" }) {
+    const response = await api.post("/learning-agent/structured/path/generate", { goal, level });
+    return response.data?.data || null;
+  },
+
+  async generateStructuredCourse({ topic, goal = "", level = "beginner", pathSessionId, pathCourseId }) {
+    const response = await api.post("/learning-agent/structured/course/generate", { topic, goal, level, pathSessionId, pathCourseId });
+    return response.data?.data || null;
+  },
+
+  async enrollCatalogCourse(course, { pathSessionId, pathCourseId } = {}) {
+    const response = await api.post("/learning-agent/structured/enroll/catalog", { course, pathSessionId, pathCourseId });
+    return response.data?.data || null;
+  },
+
+  async enrollCatalogPath(path) {
+    const response = await api.post("/learning-agent/structured/enroll/path-catalog", { path });
+    return response.data?.data || null;
+  },
+
+  async enrollStructuredItem(sessionId) {
+    const response = await api.post(`/learning-agent/structured/${encodeURIComponent(sessionId)}/enroll`);
+    return response.data?.data || null;
+  },
+
+  async completeStructuredLesson({ sessionId, lessonId, answers = [], reflection = "" }) {
+    const response = await api.post(`/learning-agent/structured/${encodeURIComponent(sessionId)}/lesson/complete`, { lessonId, answers, reflection });
+    return response.data?.data || null;
+  },
+
+  async assessStructuredCourse({ sessionId, scope = "course", scopeId, answers = [] }) {
+    const response = await api.post(`/learning-agent/structured/${encodeURIComponent(sessionId)}/assessment`, { scope, scopeId, answers });
+    return response.data?.data || null;
+  },
+
   /**
    * Fetch unified skill progress & mastery for authenticated user.
    */

@@ -334,7 +334,7 @@ export function identifyWeakTopics(results = []) {
 
   results.forEach((item) => {
     if (!item.correct && !item.isCorrect) {
-      const topic = item.topic || item.category || "Core Competency"
+      const topic = item.concept || item.topic || item.category || "Core Competency"
       const current = weakMap.get(topic) || { topic, incorrectCount: 0 }
       current.incorrectCount += 1
       weakMap.set(topic, current)

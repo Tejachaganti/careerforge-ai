@@ -85,6 +85,23 @@ function validateQuestion(question, context = {}) {
     }
   }
 
+  let optionExplanations;
+  if (question.optionExplanations !== undefined && Object.keys(question.optionExplanations || {}).length > 0) {
+    if (!question.optionExplanations || typeof question.optionExplanations !== "object" || Array.isArray(question.optionExplanations)) {
+      return { valid: false, reason: "optionExplanations must be an object when provided" };
+    }
+    optionExplanations = {};
+    for (const option of options) {
+      if (option.toLowerCase() === correctAnswer.toLowerCase()) continue;
+      const key = Object.keys(question.optionExplanations).find((candidate) => candidate.toLowerCase() === option.toLowerCase());
+      const detail = key ? String(question.optionExplanations[key] || "").trim() : "";
+      if (detail.length < 10) return { valid: false, reason: `Missing meaningful explanation for incorrect option: ${option}` };
+      optionExplanations[option] = detail;
+    }
+  }
+
+  const concept = typeof question.concept === "string" ? question.concept.trim().slice(0, 100) : undefined;
+
   // 5. Domain Relevance Validation (if context provided)
   if (context.topic) {
     const topic = context.topic.toLowerCase();
@@ -93,7 +110,7 @@ function validateQuestion(question, context = {}) {
     }
   }
 
-  return { valid: true, question: { ...question, question: questionText, options, correctAnswer, explanation } };
+  return { valid: true, question: { ...question, question: questionText, options, correctAnswer, explanation, ...(optionExplanations ? { optionExplanations } : {}), ...(concept ? { concept } : {}) } };
 }
 
 module.exports = {

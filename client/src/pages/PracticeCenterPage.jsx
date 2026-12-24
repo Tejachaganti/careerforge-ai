@@ -66,7 +66,7 @@ export function PracticeCenterPage() {
   const [showCustomBuilder, setShowCustomBuilder] = useState(false)
   const [customType, setCustomType] = useState("technical")
   const [customTopic, setCustomTopic] = useState(() => querySkill || "JavaScript")
-  const [customDifficulty, setCustomDifficulty] = useState("medium")
+  const [customDifficulty, setCustomDifficulty] = useState(() => searchParams.get("difficulty") || "medium")
   const [customCount, setCustomCount] = useState(10)
   const [customTimeLimitMinutes, setCustomTimeLimitMinutes] = useState(15) // 0 for untimed
 
@@ -954,8 +954,8 @@ export function PracticeCenterPage() {
                 <label className="font-bold text-slate-700 block mb-1.5 uppercase tracking-wider text-[11px]">
                   Difficulty Level
                 </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {["easy", "medium", "hard"].map((diff) => (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {["adaptive", "easy", "medium", "hard"].map((diff) => (
                     <button
                       key={diff}
                       type="button"
@@ -970,6 +970,9 @@ export function PracticeCenterPage() {
                     </button>
                   ))}
                 </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                  Adaptive uses completed answers in this topic and changes difficulty only after enough evidence across multiple sessions.
+                </p>
               </div>
 
               {/* Questions Count */}
@@ -1161,6 +1164,12 @@ export function PracticeCenterPage() {
                       </div>
 
                       <div className="rounded-lg bg-white/90 p-3 border border-slate-200/80 space-y-2 text-slate-700">
+                        {!isCorrect && res.whyIncorrect && (
+                          <div className="rounded-lg bg-rose-50 p-2.5 border border-rose-200/70">
+                            <strong className="text-rose-800 block text-[10px] uppercase tracking-wider mb-0.5">Why this answer missed</strong>
+                            <p className="leading-relaxed text-rose-900">{res.whyIncorrect}</p>
+                          </div>
+                        )}
                         <div>
                           <strong className="text-slate-900 block text-[10px] uppercase tracking-wider mb-0.5">
                             Simple Explanation:
@@ -1218,6 +1227,11 @@ export function PracticeCenterPage() {
                   <h2 className="text-xl font-black text-slate-900">
                     Test Evaluation Complete
                   </h2>
+                  {activeSession.questionSource && (
+                    <p className="text-[11px] text-slate-400">
+                      Questions: {activeSession.questionSource === "AI" ? "AI generated" : activeSession.questionSource === "hybrid" ? "AI generated with validated bank fill" : "validated practice bank"}
+                    </p>
+                  )}
                   <p className="text-xs text-slate-500">
                     {sessionTitle} • Difficulty: <span className="font-bold capitalize">{activeSession.difficulty}</span>
                   </p>
@@ -1262,6 +1276,12 @@ export function PracticeCenterPage() {
                     </p>
                   </div>
                 </div>
+
+                {sessionResult.adaptation && (
+                  <p className="text-center text-xs leading-relaxed text-slate-500" aria-live="polite">
+                    {sessionResult.adaptation.reason}
+                  </p>
+                )}
 
                 {/* Weak Topics Analysis */}
                 {weakTopics.length > 0 && (
@@ -1388,6 +1408,12 @@ export function PracticeCenterPage() {
 
                           {/* Simple Explanation Block */}
                           <div className="rounded-lg bg-white/95 p-3 border border-slate-200/80 space-y-2 text-slate-700">
+                            {!isCorrect && res.whyIncorrect && (
+                              <div className="rounded-lg bg-rose-50 p-2.5 border border-rose-200/70">
+                                <strong className="text-rose-800 block text-[10px] uppercase tracking-wider mb-0.5">Why this answer missed</strong>
+                                <p className="leading-relaxed text-rose-900">{res.whyIncorrect}</p>
+                              </div>
+                            )}
                             <div>
                               <strong className="text-slate-900 block text-[10px] uppercase tracking-wider mb-0.5">
                                 Simple Explanation:
@@ -1473,6 +1499,10 @@ export function PracticeCenterPage() {
                     <h3 className="text-base font-black text-slate-900">
                       {sessionTitle}
                     </h3>
+                    <p className="text-[11px] text-slate-500">
+                      {activeSession.questionSource === "AI" ? "AI-generated questions" : activeSession.questionSource === "hybrid" ? "AI questions with validated bank fill" : "Validated practice bank"}
+                      {activeSession.adaptation?.evidenceSufficient ? ` · Adaptive evidence: ${activeSession.adaptation.accuracy}% across ${activeSession.adaptation.sessions} sessions` : " · Building topic history"}
+                    </p>
                   </div>
 
                   <div className="flex items-center gap-2">

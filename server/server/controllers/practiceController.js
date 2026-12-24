@@ -7,6 +7,8 @@ const {
 const {
   practiceService,
 } = require("../services/practice/practice.service");
+const { adaptivePracticeService } = require("../services/practice/adaptivePractice.service");
+const { careerContextService } = require("../services/career/careerContext.service");
 
 
 function sendError(res, error) {
@@ -44,16 +46,40 @@ const createSession = async (req, res) => {
       topic,
       difficulty = "medium",
       count = 10,
-      careerGoal,
-      skills = [],
     } = req.body || {};
 
-    const concurrencyKey = `${String(userId)}:${type}:${String(topic || "").toLowerCase().trim()}:${difficulty}:${count}`;
+    let careerContext = null;
+    try {
+      careerContext = await careerContextService.getContext(userId);
+    } catch (_) {
+      // Optional evidence does not block practice generation.
+    }
+    const requestedDifficulty = String(difficulty || "medium").toLowerCase();
+    const adaptation = await adaptivePracticeService.analyze({
+      userId,
+      topic,
+      requestedDifficulty: requestedDifficulty === "adaptive" ? "adaptive" : requestedDifficulty,
+    });
+    const resolvedDifficulty = requestedDifficulty === "adaptive"
+      ? adaptation.recommendedDifficulty
+      : requestedDifficulty;
+    const verifiedWeakAreas = [
+      ...(careerContext?.practice?.available ? careerContext.practice.weaknesses || [] : []),
+      ...(careerContext?.learning?.available ? careerContext.learning.weaknesses || [] : []),
+      ...(careerContext?.coding?.available ? careerContext.coding.weaknesses || [] : []),
+    ]
+      .map((item) => typeof item === "string" ? item : item?.area)
+      .filter(Boolean)
+      .filter((item, index, all) => all.findIndex((candidate) => candidate.toLowerCase() === item.toLowerCase()) === index);
+
+    const concurrencyKey = `${String(userId)}:${type}:${String(topic || "").toLowerCase().trim()}:${resolvedDifficulty}:${count}`;
     if (activeSessionCreations.has(concurrencyKey)) {
       const existingSession = await activeSessionCreations.get(concurrencyKey);
       return res.status(201).json({
         ...existingSession,
         generated: true,
+        questionSource: existingSession.questionSource,
+        adaptation,
       });
     }
 
@@ -62,10 +88,11 @@ const createSession = async (req, res) => {
         userId,
         type,
         topic,
-        difficulty,
+        difficulty: resolvedDifficulty,
         count,
-        careerGoal,
-        skills,
+        careerGoal: careerContext?.targetRole || null,
+        skills: careerContext?.skills || [],
+        weakAreas: verifiedWeakAreas,
       });
 
       const session = await practiceService.createSession({
@@ -76,7 +103,7 @@ const createSession = async (req, res) => {
         questions: generated.questions,
       });
 
-      return session;
+      return { ...session, questionSource: generated.source };
     })();
 
     activeSessionCreations.set(concurrencyKey, creationPromise);
@@ -85,6 +112,7 @@ const createSession = async (req, res) => {
       return res.status(201).json({
         ...session,
         generated: true,
+        adaptation,
       });
     } finally {
       activeSessionCreations.delete(concurrencyKey);

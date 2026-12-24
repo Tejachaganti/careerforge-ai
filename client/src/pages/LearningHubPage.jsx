@@ -32,6 +32,8 @@ import { resolveDynamicTopic } from "../services/curriculum/dynamicTopicEngine"
 import { VERIFIED_RESOURCES, getResourceLinkAttributes } from "../services/curriculum/resourceRegistry"
 import QuestionBankHub from "../components/learning/questionBank/QuestionBankHub"
 import QuestionCard from "../components/learning/questionBank/QuestionCard"
+import ConversationalTutor from "../components/learning/ConversationalTutor"
+import StructuredLearningHub from "../components/learning/StructuredLearningHub"
 import questionBankService from "../services/questionBank.service"
 import {
   FiBookOpen,
@@ -62,6 +64,7 @@ import {
   FiCheckSquare,
   FiAlertTriangle,
   FiShield,
+  FiMessageCircle,
 } from "react-icons/fi"
 import { normalizeCanonicalSkill } from "../services/canonicalSkill"
 
@@ -3376,6 +3379,8 @@ export function LearningHubPage() {
       {/* 3. EXPERIENCE NAVIGATION SWITCHER (Tabs) */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-slate-200 text-xs sm:text-sm font-semibold">
         {[
+          { id: "tutor", label: "AI Tutor", icon: FiMessageCircle },
+          { id: "structured", label: "Structured Learning", icon: FiLayers },
           { id: "discover", label: "Discover", icon: FiCompass },
           { id: "courses", label: "Courses", icon: FiBookOpen, count: ALL_FLAGSHIP_COURSES.length },
           { id: "paths", label: "Learning Paths", icon: FiLayers, count: allPaths.length },
@@ -3413,6 +3418,9 @@ export function LearningHubPage() {
           )
         })}
       </div>
+
+      {activeHubTab === "tutor" && <ConversationalTutor initialCourseContext={location.state?.courseContext || null} />}
+      {activeHubTab === "structured" && <StructuredLearningHub onAskTutor={(courseContext) => navigate("/learning?tab=tutor", { state: { courseContext } })} />}
 
       {/* DISCOVER TAB (MAIN OVERVIEW) */}
       {activeHubTab === "discover" && (

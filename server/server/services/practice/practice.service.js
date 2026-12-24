@@ -6,6 +6,7 @@ const {
 
 const PracticeAttempt =
   require("../../models/PracticeAttempt");
+const { adaptivePracticeService } = require("./adaptivePractice.service");
 
 const PRACTICE_TYPES = Object.freeze({
   TECHNICAL: "technical",
@@ -123,6 +124,15 @@ function normalizeQuestions(
       correctAnswer:
         question.correctAnswer ??
         null,
+
+      explanation:
+        question.explanation || "",
+
+      optionExplanations:
+        question.optionExplanations || {},
+
+      concept:
+        question.concept || question.skill || question.topic || "",
 
       explanation:
         question.explanation || "",
@@ -300,8 +310,12 @@ class PracticeService {
   constructor({
     model =
       PracticeAttempt,
+    adaptive = adaptivePracticeService,
+    learningProgress = null,
   } = {}) {
     this.model = model;
+    this.adaptive = adaptive;
+    this.learningProgress = learningProgress;
   }
 
 
@@ -468,11 +482,11 @@ class PracticeService {
     await session.save();
 
     try {
-      const isConnected = PracticeAttempt?.db?.readyState === 1;
+      const isConnected = this.model?.db?.readyState === 1;
       if (isConnected && session.topic) {
-        const { learningProgressService } = require("../learning/learningProgress.service");
-        if (typeof learningProgressService?.updateSkillProgress === "function") {
-          await learningProgressService.updateSkillProgress({
+        const learningProgress = this.learningProgress || require("../learning/learningProgress.service").learningProgressService;
+        if (typeof learningProgress?.updateSkillProgress === "function") {
+          await learningProgress.updateSkillProgress({
             userId,
             skill: session.topic,
             practiceScore: result.score,
@@ -520,6 +534,8 @@ class PracticeService {
       return {
         questionId: q.questionId,
         question: q.question,
+        topic: q.topic || session.topic || null,
+        category: q.category || session.type || null,
         options: q.options || [],
         selectedOption: userSelected,
         answer: userSelected,
@@ -527,37 +543,47 @@ class PracticeService {
         correct: isCorrect,
         isCorrect,
         explanation: q.explanation || "No explanation available.",
+        concept: q.concept || q.skill || q.topic || session.topic || null,
+        whyIncorrect: isCorrect
+          ? null
+          : (q.optionExplanations?.[userSelected] || (userSelected
+              ? `“${userSelected}” does not match the answer key. The explanation below shows the concept the correct answer must satisfy.`
+              : "No answer was submitted. Review the explanation to learn the correct concept.")),
+        optionExplanations: q.optionExplanations || {},
         timeTakenSeconds: ans?.timeTakenSeconds || null,
       };
     });
 
     const accuracy = session.accuracy ?? (session.totalQuestions > 0 ? Math.round((session.correctAnswers / session.totalQuestions) * 100) : 0);
 
-    let recommendedDifficulty = "medium";
-    if (accuracy >= 75) {
-      recommendedDifficulty = session.difficulty === "easy" ? "medium" : "hard";
-    } else if (accuracy < 50) {
-      recommendedDifficulty = "easy";
-    } else {
-      recommendedDifficulty = session.difficulty || "medium";
-    }
+    const adaptation = await this.adaptive.analyze({
+      userId,
+      topic: session.topic,
+      requestedDifficulty: session.difficulty || "medium",
+    });
+    const recommendedDifficulty = adaptation.recommendedDifficulty;
 
     const strongAreas = [];
-    const weakAreas = [];
-    if (accuracy >= 70) {
-      strongAreas.push(`${session.topic || "Core"} competency fundamentals`);
-    } else {
-      weakAreas.push(`${session.topic || "Core"} concepts and problem patterns`);
+    const weakMap = new Map();
+    for (const result of results) {
+      if (result.isCorrect) continue;
+      const concept = result.concept || session.topic || "Core concepts";
+      const current = weakMap.get(concept) || { topic: concept, incorrectCount: 0 };
+      current.incorrectCount += 1;
+      weakMap.set(concept, current);
+    }
+    const weakAreas = [...weakMap.values()].sort((a, b) => b.incorrectCount - a.incorrectCount);
+    if (adaptation.evidenceSufficient && adaptation.accuracy >= 85) {
+      strongAreas.push(`${session.topic || "Core"} at ${session.difficulty} difficulty`);
     }
 
     const recommendations = [];
     if (weakAreas.length > 0) {
-      recommendations.push(`Review ${session.topic || "core"} documentation in the Learning Hub to close gaps.`);
-    }
-    if (accuracy >= 80) {
-      recommendations.push(`Test your skills under pressure in the Mock Interview Arena.`);
+      recommendations.push(`Review ${weakAreas[0].topic} in the Learning Hub, then retry this topic at ${recommendedDifficulty} difficulty.`);
+    } else if (adaptation.evidenceSufficient && adaptation.accuracy >= 85) {
+      recommendations.push(`Try ${recommendedDifficulty} difficulty or apply ${session.topic || "this skill"} in Coding Platform practice.`);
     } else {
-      recommendations.push(`Reinforce ${session.topic || "topic"} with another 5-question practice quiz.`);
+      recommendations.push(adaptation.reason);
     }
 
     return {
@@ -574,6 +600,7 @@ class PracticeService {
       status: session.status,
       completedAt: session.completedAt,
       recommendedDifficulty,
+      adaptation,
       strongAreas,
       weakAreas,
       recommendations,
@@ -587,6 +614,8 @@ class PracticeService {
         options: question.options,
         correctAnswer: question.correctAnswer,
         explanation: question.explanation,
+        concept: question.concept || question.skill || question.topic || "",
+        optionExplanations: question.optionExplanations || {},
         codingLanguage: question.codingLanguage,
         timeLimitSeconds: question.timeLimitSeconds,
       })),

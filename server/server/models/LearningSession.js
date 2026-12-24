@@ -39,6 +39,26 @@ const learningSessionSchema = new mongoose.Schema(
     },
 
     dynamicTopic: { type: Boolean, default: false, index: true },
+    conversationMode: { type: Boolean, default: false, index: true },
+    conversationMessages: {
+      type: [
+        {
+          role: { type: String, enum: ["user", "assistant"], required: true },
+          content: { type: String, required: true, maxlength: 12000 },
+          kind: { type: String, enum: ["message", "quiz", "exercise"], default: "message" },
+          createdAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
+    courseContext: { type: mongoose.Schema.Types.Mixed, default: null },
+    structuredType: { type: String, enum: ["course", "path"], default: undefined, index: true },
+    catalogId: { type: String, default: null, index: true },
+    structuredData: { type: mongoose.Schema.Types.Mixed, default: null },
+    structuredProgress: {
+      type: mongoose.Schema.Types.Mixed,
+      default: () => ({ enrollmentStatus: "generated", completedLessonIds: [], completedModuleIds: [], assessmentAttempts: [], assessmentPassed: false, progress: 0 }),
+    },
     topicIdentity: { type: String, default: null },
     topicContent: { type: mongoose.Schema.Types.Mixed, default: null },
     questionBankIdentity: { type: String, default: null },
