@@ -3,6 +3,9 @@ import { useNavigate, useSearchParams } from "react-router-dom"
 import { useCareerAgent } from "../hooks/useCareerAgent"
 import practiceService from "../services/practice.service"
 import PageHeader from "../components/ui/PageHeader"
+import AdaptiveOverviewHero from "../components/practice/AdaptiveOverviewHero"
+import AdaptiveRecommendationPanel from "../components/practice/AdaptiveRecommendationPanel"
+import SkillIntelligencePanel from "../components/practice/SkillIntelligencePanel"
 import {
   Card,
   Badge,
@@ -35,6 +38,98 @@ import {
   FiChevronLeft,
 } from "react-icons/fi"
 
+function buildClientAdaptiveFallback({ historyList = [], performanceData = null, career = null, focusTopic = "JavaScript", focusType = "technical" }) {
+  const completed = (Array.isArray(historyList) ? historyList : []).filter((item) => !item?.status || item.status === "completed");
+  const topicLower = String(focusTopic || "JavaScript").trim().toLowerCase();
+  const topicSessions = completed.filter((item) => String(item.topic || "").trim().toLowerCase() === topicLower);
+  const totalQuestions = performanceData?.overall?.totalQuestions ?? performanceData?.totalQuestions ?? completed.reduce((s, item) => s + Number(item.totalQuestions || 0), 0);
+  const attemptedQuestions = performanceData?.overall?.attemptedQuestions ?? performanceData?.attemptedQuestions ?? completed.reduce((s, item) => s + Number(item.attemptedQuestions || item.totalQuestions || 0), 0);
+  const sessionsCount = performanceData?.sessions ?? completed.length;
+  const overallScore = performanceData?.overall?.score ?? performanceData?.score ?? null;
+  const overallAccuracy = performanceData?.overall?.accuracy ?? performanceData?.accuracy ?? null;
+
+  const topicAnswered = topicSessions.reduce((sum, item) => sum + Number(item.attemptedQuestions ?? item.totalQuestions ?? 0), 0);
+  const evidenceSufficient = topicAnswered >= 5 && topicSessions.length >= 2;
+  const baseDifficulty = topicSessions[0]?.difficulty || "medium";
+  const improvingSkills = (career?.analysis?.skillGaps || career?.career?.skillGaps || [])
+    .slice(0, 6)
+    .map((gap) => ({
+      skill: gap?.skill || gap,
+      type: "technical",
+      questions: 0,
+      answered: 0,
+      score: null,
+      accuracy: null,
+      lastPracticedAt: null,
+      evidenceSource: "Career Context Gap",
+      needsBaseline: true,
+    }))
+    .filter((item) => Boolean(item.skill));
+
+  return {
+    available: sessionsCount > 0,
+    overview: {
+      hasHistory: sessionsCount > 0,
+      sessions: sessionsCount,
+      totalQuestions,
+      attemptedQuestions,
+      overallScore,
+      overallAccuracy,
+      trend: performanceData?.trend || { available: false, direction: "unknown" },
+      targetRole: career?.targetRole || career?.career?.profile?.targetRole || null,
+      currentFocus: focusTopic,
+      currentAdaptation: {
+        topic: focusTopic,
+        answered: topicAnswered,
+        sessions: topicSessions.length,
+        requiredAnswers: 5,
+        requiredSessions: 2,
+        baseDifficulty,
+        recommendedDifficulty: baseDifficulty,
+        decision: evidenceSufficient ? "maintain" : "insufficient_evidence",
+        evidenceSufficient,
+        reason: evidenceSufficient
+          ? `Performance calibrated across ${topicSessions.length} sessions at ${baseDifficulty} difficulty.`
+          : "Complete at least 5 answered questions across 2 sessions in this topic before changing difficulty.",
+      },
+    },
+    skillIntelligence: {
+      strongSkills: (performanceData?.strengths || []).map((s) => ({ skill: s.area, type: s.type || "technical", score: s.score, accuracy: s.accuracy, questions: 0, answered: 0, evidenceSource: "Practice History" })),
+      improvingSkills: improvingSkills.length ? improvingSkills : (performanceData?.weakAreas || []).map((w) => ({ skill: w.area, type: w.type || "technical", score: w.score, accuracy: w.accuracy, questions: 0, answered: 0, evidenceSource: "Practice History" })),
+      weakConcepts: [],
+      practicedTopics: [],
+    },
+    nextRecommendation: {
+      topic: focusTopic,
+      type: focusType,
+      recommendedDifficulty: baseDifficulty,
+      decision: evidenceSufficient ? "maintain" : "insufficient_evidence",
+      evidenceSufficient,
+      insufficientHistory: !evidenceSufficient,
+      evidenceProgress: {
+        answered: topicAnswered,
+        requiredAnswers: 5,
+        sessions: topicSessions.length,
+        requiredSessions: 2,
+      },
+      reason: evidenceSufficient
+        ? `Continue ${focusTopic} practice at ${baseDifficulty} difficulty.`
+        : "Complete at least 5 answered questions across 2 sessions in this topic before difficulty adapts automatically.",
+      previousPerformance: topicSessions.length > 0
+        ? {
+            available: true,
+            score: topicSessions[0]?.score ?? null,
+            accuracy: topicSessions[0]?.accuracy ?? null,
+            questions: topicAnswered,
+            answered: topicAnswered,
+            sessions: topicSessions.length,
+          }
+        : { available: false, score: null, accuracy: null, questions: 0, answered: 0, sessions: 0 },
+      learningObjective: `Build a verified ${focusTopic} baseline and identify concept-level gaps.`,
+    },
+  };
+}
+
 export function PracticeCenterPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -53,12 +148,21 @@ export function PracticeCenterPage() {
   }, [querySkill, career])
 
   // ============================================================
-  // DASHBOARD STATE (KPIs, History, Performance)
+  // DASHBOARD STATE (KPIs, History, Performance, Adaptive Workspace)
   // ============================================================
   const [historyList, setHistoryList] = useState([])
   const [performanceData, setPerformanceData] = useState(null)
+  const [adaptiveData, setAdaptiveData] = useState(null)
   const [dashboardLoading, setDashboardLoading] = useState(true)
   const [pageError, setPageError] = useState(null)
+
+  // Adaptive Practice Session Configurator State
+  const [adaptiveType, setAdaptiveType] = useState("technical")
+  const [adaptiveTopic, setAdaptiveTopic] = useState(() => querySkill || "JavaScript")
+  const [adaptiveDifficulty, setAdaptiveDifficulty] = useState("adaptive")
+  const [adaptiveCount, setAdaptiveCount] = useState(10)
+  const [adaptiveTimeLimit, setAdaptiveTimeLimit] = useState(0)
+  const hasUserPickedTopicRef = useRef(Boolean(querySkill))
 
   // ============================================================
   // CUSTOM TEST BUILDER MODAL STATE
@@ -94,11 +198,14 @@ export function PracticeCenterPage() {
   // ============================================================
   // LOAD DASHBOARD DATA
   // ============================================================
-  const loadDashboardData = async () => {
+  const loadDashboardData = async (topicParam = null) => {
     try {
       return await Promise.allSettled([
         practiceService.getHistory({ limit: 15 }),
         practiceService.getPerformance(),
+        typeof practiceService.getAdaptiveOverview === "function"
+          ? practiceService.getAdaptiveOverview({ topic: topicParam || undefined })
+          : Promise.resolve(null),
       ])
     } catch (err) {
       console.warn("Could not load practice history/performance:", err)
@@ -110,20 +217,32 @@ export function PracticeCenterPage() {
 
   useEffect(() => {
     let active = true
-    loadDashboardData().then((results) => {
+    loadDashboardData(querySkill).then((results) => {
       if (!active) return
-      const [histRes, perfRes] = results
+      const [histRes, perfRes, adaptiveRes] = results
       if (histRes?.status === "fulfilled" && Array.isArray(histRes.value)) setHistoryList(histRes.value)
       if (perfRes?.status === "fulfilled" && perfRes.value) setPerformanceData(perfRes.value)
+      if (adaptiveRes?.status === "fulfilled" && adaptiveRes.value) {
+        setAdaptiveData(adaptiveRes.value)
+        if (!hasUserPickedTopicRef.current && adaptiveRes.value?.nextRecommendation?.topic) {
+          setAdaptiveTopic(adaptiveRes.value.nextRecommendation.topic)
+          if (adaptiveRes.value?.nextRecommendation?.type) {
+            setAdaptiveType(adaptiveRes.value.nextRecommendation.type)
+          }
+        }
+      }
     })
     return () => { active = false }
-  }, [])
+  }, [querySkill])
 
-  const refreshDashboardData = async () => {
-    const results = await loadDashboardData()
-    const [histRes, perfRes] = results
+  const refreshDashboardData = async (topicParam = adaptiveTopic) => {
+    const results = await loadDashboardData(topicParam)
+    const [histRes, perfRes, adaptiveRes] = results
     if (histRes?.status === "fulfilled" && Array.isArray(histRes.value)) setHistoryList(histRes.value)
     if (perfRes?.status === "fulfilled" && perfRes.value) setPerformanceData(perfRes.value)
+    if (adaptiveRes?.status === "fulfilled" && adaptiveRes.value) {
+      setAdaptiveData(adaptiveRes.value)
+    }
   }
 
   // ============================================================
@@ -381,16 +500,128 @@ export function PracticeCenterPage() {
     }
   }
 
+  // Derive effective Adaptive Workspace state (backend intelligence with honest local fallback)
+  const fallbackAdaptive = useMemo(
+    () =>
+      buildClientAdaptiveFallback({
+        historyList,
+        performanceData,
+        career,
+        focusTopic: adaptiveTopic || topGapSkill,
+        focusType: adaptiveType,
+      }),
+    [historyList, performanceData, career, adaptiveTopic, adaptiveType, topGapSkill]
+  )
+
+  const effectiveAdaptive = adaptiveData || fallbackAdaptive
+  const completedSessionsCount = effectiveAdaptive?.overview?.sessions ?? performanceData?.sessions ?? historyList.length ?? 0
+  const attemptedQuestionsCount = effectiveAdaptive?.overview?.attemptedQuestions ?? performanceData?.overall?.attemptedQuestions ?? performanceData?.attemptedQuestions ?? 0
+  const averageScoreValue = effectiveAdaptive?.overview?.overallScore ?? performanceData?.overall?.score ?? performanceData?.score ?? null
+  const overallAccuracyValue = effectiveAdaptive?.overview?.overallAccuracy ?? performanceData?.overall?.accuracy ?? performanceData?.accuracy ?? null
+
+  const availableAdaptiveTopics = useMemo(() => {
+    const domain = PRACTICE_DOMAINS.find((d) => d.type === adaptiveType)
+    const base = domain?.supportedTopics || ["JavaScript", "React", "Python", "SQL"]
+    const extras = [
+      adaptiveTopic,
+      topGapSkill,
+      ...(effectiveAdaptive?.skillIntelligence?.improvingSkills || []).map((s) => s.skill),
+      ...(effectiveAdaptive?.skillIntelligence?.strongSkills || []).map((s) => s.skill),
+    ].filter(Boolean)
+    return Array.from(new Set([...base, ...extras]))
+  }, [adaptiveType, adaptiveTopic, topGapSkill, effectiveAdaptive])
+
+  const selectedTopicRecommendation = useMemo(() => {
+    const rec = effectiveAdaptive?.nextRecommendation
+    if (!rec) return fallbackAdaptive.nextRecommendation
+    const selectedLower = String(adaptiveTopic || "").trim().toLowerCase()
+    if (!selectedLower || String(rec.topic || "").trim().toLowerCase() === selectedLower) {
+      return rec
+    }
+    const practicedMatch = (effectiveAdaptive?.skillIntelligence?.practicedTopics || []).find(
+      (item) => String(item.skill || "").trim().toLowerCase() === selectedLower
+    )
+    if (practicedMatch?.adaptation) {
+      const ad = practicedMatch.adaptation
+      return {
+        ...rec,
+        topic: practicedMatch.skill,
+        type: practicedMatch.type || adaptiveType,
+        recommendedDifficulty: ad.recommendedDifficulty,
+        decision: ad.decision,
+        evidenceSufficient: ad.evidenceSufficient,
+        insufficientHistory: !ad.evidenceSufficient,
+        evidenceProgress: {
+          answered: ad.answered,
+          requiredAnswers: ad.requiredAnswers || 5,
+          sessions: ad.sessions,
+          requiredSessions: ad.requiredSessions || 2,
+        },
+        reason: ad.reason,
+        previousPerformance: {
+          available: true,
+          score: practicedMatch.score,
+          accuracy: practicedMatch.accuracy,
+          questions: practicedMatch.questions,
+          answered: practicedMatch.answered,
+          sessions: ad.sessions,
+          lastPracticedAt: practicedMatch.lastPracticedAt,
+        },
+        learningObjective: `Practice ${practicedMatch.skill} at ${ad.recommendedDifficulty} difficulty based on your ${practicedMatch.accuracy ?? "measured"}% topic performance.`,
+      }
+    }
+    return {
+      ...rec,
+      topic: adaptiveTopic,
+      type: adaptiveType,
+      recommendedDifficulty: "medium",
+      decision: "insufficient_evidence",
+      evidenceSufficient: false,
+      insufficientHistory: true,
+      evidenceProgress: { answered: 0, requiredAnswers: 5, sessions: 0, requiredSessions: 2 },
+      reason: `No completed practice history exists for ${adaptiveTopic} yet. Complete at least 5 answered questions across 2 sessions before difficulty adapts.`,
+      previousPerformance: { available: false, score: null, accuracy: null, questions: 0, answered: 0, sessions: 0 },
+      learningObjective: `Establish a verified ${adaptiveTopic} baseline across ${targetRole} concepts.`,
+    }
+  }, [effectiveAdaptive, fallbackAdaptive, adaptiveTopic, adaptiveType, targetRole])
+
+  const handleSelectAdaptiveType = (nextType) => {
+    setAdaptiveType(nextType)
+    const domain = PRACTICE_DOMAINS.find((d) => d.type === nextType)
+    if (domain?.defaultTopic) {
+      hasUserPickedTopicRef.current = true
+      setAdaptiveTopic(domain.defaultTopic)
+    }
+  }
+
+  const handleSelectAdaptiveSkill = (skillName, skillType) => {
+    if (!skillName) return
+    hasUserPickedTopicRef.current = true
+    setAdaptiveTopic(skillName)
+    if (skillType) setAdaptiveType(skillType)
+  }
+
+  const handleStartAdaptiveSession = () => {
+    startSession({
+      type: adaptiveType,
+      topic: adaptiveTopic,
+      difficulty: adaptiveDifficulty,
+      count: adaptiveCount,
+      timeLimitMinutes: adaptiveTimeLimit,
+      title: `Adaptive ${adaptiveTopic} Practice`,
+    })
+  }
+
   return (
     <div className="space-y-8 pb-12 max-w-7xl mx-auto">
       {/* ============================================================ */}
-      {/* 1. CAREERFORGE V1 PAGE HEADER                                */}
+      {/* 1. CAREERFORGE PAGE HEADER                                   */}
       {/* ============================================================ */}
       <PageHeader
         eyebrow="CAREERFORGE ASSESSMENT & TEST PREPARATION"
         title="Practice"
-        description="Build your skills through targeted practice, mock tests, and assessments."
-        badge="Competency Verification"
+        description="Build your skills through targeted practice, adaptive skill intelligence, mock tests, and assessments."
+        badge="Adaptive AI Practice"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -399,7 +630,7 @@ export function PracticeCenterPage() {
               onClick={() => navigate("/coding")}
               title="Launch Hands-On Multi-Language Coding Platform"
             >
-              <FiLayers className="mr-1.5 text-cyan-600" /> Coding Arena
+              <FiLayers className="mr-1.5 text-cyan-400" /> Coding Arena
             </Button>
             <Button
               variant="primary"
@@ -422,7 +653,7 @@ export function PracticeCenterPage() {
           action={
             <button
               onClick={() => setPageError(null)}
-              className="text-xs font-bold text-rose-700 hover:text-rose-900 cursor-pointer"
+              className="text-xs font-bold text-rose-300 hover:text-rose-100 cursor-pointer"
             >
               Dismiss
             </button>
@@ -431,68 +662,62 @@ export function PracticeCenterPage() {
       )}
 
       {/* ============================================================ */}
-      {/* 2. TOP PRACTICE OVERVIEW (REAL PERSISTED DATA ONLY)          */}
+      {/* 2. ADAPTIVE PRACTICE OVERVIEW & MEASURED KPIS                */}
       {/* ============================================================ */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <Card variant="default" className="p-4 flex flex-col justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Tests Completed
-          </span>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-black text-slate-900">
-              {performanceData?.sessions || historyList.length || 0}
-            </span>
-            <span className="text-xs text-slate-400">sessions</span>
-          </div>
-        </Card>
+      <AdaptiveOverviewHero
+        loading={dashboardLoading}
+        overview={effectiveAdaptive?.overview}
+        nextRecommendation={selectedTopicRecommendation}
+        targetRole={targetRole}
+        topGapSkill={topGapSkill}
+        completedCount={completedSessionsCount}
+        attemptedCount={attemptedQuestionsCount}
+        avgScore={averageScoreValue}
+        avgAccuracy={overallAccuracyValue}
+        skillIntelligence={effectiveAdaptive?.skillIntelligence}
+      />
 
-        <Card variant="default" className="p-4 flex flex-col justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Questions Attempted
-          </span>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-black text-slate-900">
-              {performanceData?.attemptedQuestions || 0}
-            </span>
-            <span className="text-xs text-slate-400">questions</span>
-          </div>
-        </Card>
-
-        <Card variant="default" className="p-4 flex flex-col justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Average Score
-          </span>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-black text-indigo-600">
-              {performanceData?.score != null ? `${performanceData.score}%` : "—"}
-            </span>
-            <span className="text-xs text-slate-400">mastery</span>
-          </div>
-        </Card>
-
-        <Card variant="default" className="p-4 flex flex-col justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Overall Accuracy
-          </span>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-black text-emerald-600">
-              {performanceData?.accuracy != null ? `${performanceData.accuracy}%` : "—"}
-            </span>
-            <span className="text-xs text-slate-400">correct</span>
-          </div>
-        </Card>
-
-        <Card variant="default" className="p-4 col-span-2 lg:col-span-1 flex flex-col justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Current Target Focus
-          </span>
-          <div className="mt-2 space-y-1">
-            <Badge tone="indigo" size="xs">{targetRole}</Badge>
-            <span className="text-xs font-bold text-slate-700 block truncate">
-              Focus: {topGapSkill}
-            </span>
-          </div>
-        </Card>
+      {/* ============================================================ */}
+      {/* 3. PRIMARY WORKSPACE: AI ADAPTIVE ENGINE & SKILL INTELLIGENCE*/}
+      {/* ============================================================ */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        <div className="xl:col-span-7">
+          <AdaptiveRecommendationPanel
+            recommendation={selectedTopicRecommendation}
+            selectedTopic={adaptiveTopic}
+            selectedType={adaptiveType}
+            selectedDifficulty={adaptiveDifficulty}
+            selectedCount={adaptiveCount}
+            selectedTimeLimit={adaptiveTimeLimit}
+            isSubmitting={isSubmitting}
+            availableTopics={availableAdaptiveTopics}
+            onSelectTopic={(t) => handleSelectAdaptiveSkill(t, adaptiveType)}
+            onSelectType={handleSelectAdaptiveType}
+            onSelectDifficulty={setAdaptiveDifficulty}
+            onSelectCount={setAdaptiveCount}
+            onSelectTimeLimit={setAdaptiveTimeLimit}
+            onStartAdaptiveSession={handleStartAdaptiveSession}
+          />
+        </div>
+        <div className="xl:col-span-5">
+          <SkillIntelligencePanel
+            skillIntelligence={effectiveAdaptive?.skillIntelligence}
+            activeTopic={adaptiveTopic}
+            isSubmitting={isSubmitting}
+            onSelectSkill={handleSelectAdaptiveSkill}
+            onPracticeSkill={(skillName, skillType, recDiff) => {
+              handleSelectAdaptiveSkill(skillName, skillType)
+              startSession({
+                type: skillType || "technical",
+                topic: skillName,
+                difficulty: recDiff || "adaptive",
+                count: 10,
+                timeLimitMinutes: 0,
+                title: `${skillName} Focused Practice`,
+              })
+            }}
+          />
+        </div>
       </div>
 
       {/* ============================================================ */}
@@ -1237,8 +1462,8 @@ export function PracticeCenterPage() {
                   </p>
                 </div>
 
-                {/* Score Summary Box */}
-                <div className="rounded-2xl bg-slate-900 text-white p-5 grid grid-cols-2 sm:grid-cols-4 gap-4 shadow-sm text-center">
+                {/* Measured Score Summary Box */}
+                <div className="rounded-2xl border border-slate-800 bg-slate-950 text-white p-5 grid grid-cols-2 sm:grid-cols-4 gap-4 shadow-sm text-center">
                   <div>
                     <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
                       Score
@@ -1271,16 +1496,65 @@ export function PracticeCenterPage() {
                     <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
                       Adaptive Recommendation
                     </span>
-                    <p className="text-xs font-black text-indigo-300 mt-2 uppercase">
+                    <p className="text-xs font-black text-violet-300 mt-2 uppercase">
                       {sessionResult.recommendedDifficulty || activeSession.difficulty}
                     </p>
                   </div>
                 </div>
 
-                {sessionResult.adaptation && (
-                  <p className="text-center text-xs leading-relaxed text-slate-500" aria-live="polite">
-                    {sessionResult.adaptation.reason}
-                  </p>
+                {/* Measured vs AI Adaptation & Next Practice Decision Card */}
+                {(sessionResult.adaptation || (Array.isArray(sessionResult.recommendations) && sessionResult.recommendations.length > 0)) && (
+                  <div className="rounded-xl border border-violet-500/30 bg-[#151828] p-4 space-y-2.5 text-xs" aria-live="polite">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-violet-300">
+                        AI Adaptation & Next Practice Recommendation
+                      </span>
+                      <Badge
+                        tone={sessionResult.adaptation?.evidenceSufficient ? "emerald" : "amber"}
+                        size="xs"
+                      >
+                        {sessionResult.adaptation?.evidenceSufficient
+                          ? `Decision: ${String(sessionResult.adaptation.decision || "adapted").replace(/_/g, " ")}`
+                          : "Insufficient Evidence (5 answers / 2 sessions required)"}
+                      </Badge>
+                    </div>
+                    {sessionResult.adaptation?.reason && (
+                      <p className="text-slate-200 leading-relaxed">
+                        {sessionResult.adaptation.reason}
+                      </p>
+                    )}
+                    {Array.isArray(sessionResult.recommendations) && sessionResult.recommendations[0] && (
+                      <p className="text-sky-300 leading-relaxed">
+                        Next step: {sessionResult.recommendations[0]}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-slate-400 font-mono">
+                        {sessionResult.adaptation
+                          ? `Evidence: ${sessionResult.adaptation.answered ?? 0}/${sessionResult.adaptation.requiredAnswers ?? 5} answers · ${sessionResult.adaptation.sessions ?? 0}/${sessionResult.adaptation.requiredSessions ?? 2} sessions`
+                          : "Measured results shown above; recommendations update as history grows."}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => {
+                          const nextTopic = weakTopics[0]?.topic || activeSession.topic
+                          const nextType = activeSession.type
+                          const nextDiff = sessionResult.recommendedDifficulty || activeSession.difficulty || "adaptive"
+                          handleCloseActiveTest()
+                          startSession({
+                            type: nextType,
+                            topic: nextTopic,
+                            difficulty: nextDiff,
+                            count: activeSession.questions?.length || 10,
+                            title: `Recommended Next: ${nextTopic}`,
+                          })
+                        }}
+                      >
+                        Start Recommended Next Session →
+                      </Button>
+                    </div>
+                  </div>
                 )}
 
                 {/* Weak Topics Analysis */}

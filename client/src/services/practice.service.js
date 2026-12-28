@@ -53,6 +53,17 @@ const practiceService = {
     const response = await api.get("/practice/performance", { params });
     return response.data;
   },
+
+  /**
+   * Get adaptive practice workspace intelligence, skill mastery, and next recommendation.
+   */
+  async getAdaptiveOverview({ topic, type } = {}) {
+    const params = {};
+    if (topic) params.topic = topic;
+    if (type) params.type = type;
+    const response = await api.get("/practice/adaptive", { params });
+    return response.data;
+  },
 };
 
 export default practiceService;

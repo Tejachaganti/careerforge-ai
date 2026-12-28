@@ -8,6 +8,7 @@ const {
   getSession,
   history,
   performance,
+  adaptiveOverview,
 } = require("../controllers/practiceController");
 
 const {
@@ -58,6 +59,12 @@ router.get(
 router.get(
   "/performance",
   performance
+);
+
+// Adaptive practice workspace intelligence
+router.get(
+  "/adaptive",
+  adaptiveOverview
 );
 
 module.exports = router;

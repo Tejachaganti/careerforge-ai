@@ -1,0 +1,420 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Routes, Route } from "react-router-dom";
+import PracticeCenterPage from "../pages/PracticeCenterPage";
+import practiceService from "../services/practice.service";
+import careerAgentService from "../services/careerAgent.service";
+import { QUICK_PRACTICE_PRESETS } from "../services/practiceCenter";
+
+const EMPTY_ADAPTIVE_OVERVIEW = {
+  available: false,
+  evidenceThreshold: { minAnswers: 5, minSessions: 2 },
+  overview: {
+    hasHistory: false,
+    sessions: 0,
+    totalQuestions: 0,
+    attemptedQuestions: 0,
+    correctAnswers: 0,
+    overallScore: null,
+    overallAccuracy: null,
+    trend: { available: false, direction: "unknown" },
+    targetRole: "Backend Engineer",
+    currentFocus: "Node.js",
+    currentAdaptation: {
+      topic: "Node.js",
+      answered: 0,
+      sessions: 0,
+      requiredAnswers: 5,
+      requiredSessions: 2,
+      baseDifficulty: "medium",
+      recommendedDifficulty: "medium",
+      decision: "insufficient_evidence",
+      evidenceSufficient: false,
+      reason: "Complete at least 5 answered questions across 2 sessions in this topic before changing difficulty.",
+    },
+  },
+  skillIntelligence: {
+    strongSkills: [],
+    improvingSkills: [
+      {
+        skill: "Node.js",
+        type: "technical",
+        questions: 0,
+        answered: 0,
+        score: null,
+        accuracy: null,
+        lastPracticedAt: null,
+        evidenceSource: "Career Context Gap",
+        needsBaseline: true,
+      },
+    ],
+    weakConcepts: [],
+    practicedTopics: [],
+  },
+  nextRecommendation: {
+    topic: "Node.js",
+    type: "technical",
+    recommendedDifficulty: "medium",
+    decision: "insufficient_evidence",
+    evidenceSufficient: false,
+    insufficientHistory: true,
+    evidenceProgress: { answered: 0, requiredAnswers: 5, sessions: 0, requiredSessions: 2 },
+    reason: "Insufficient practice history to adapt difficulty automatically.",
+    previousPerformance: { available: false, score: null, accuracy: null, questions: 0, answered: 0, sessions: 0 },
+    learningObjective: "Establish a verified Node.js baseline for Backend Engineer.",
+  },
+};
+
+const POPULATED_ADAPTIVE_OVERVIEW = {
+  available: true,
+  evidenceThreshold: { minAnswers: 5, minSessions: 2 },
+  overview: {
+    hasHistory: true,
+    sessions: 3,
+    totalQuestions: 15,
+    attemptedQuestions: 15,
+    correctAnswers: 11,
+    overallScore: 73,
+    overallAccuracy: 73,
+    trend: { available: true, direction: "improving", difference: 12 },
+    targetRole: "Full Stack Engineer",
+    currentFocus: "SQL",
+    currentAdaptation: {
+      topic: "SQL",
+      answered: 6,
+      sessions: 2,
+      requiredAnswers: 5,
+      requiredSessions: 2,
+      baseDifficulty: "medium",
+      recommendedDifficulty: "easy",
+      decision: "decrease",
+      evidenceSufficient: true,
+      reason: "4 incorrect responses across 2 sessions indicate SQL needs reinforcement before increasing difficulty.",
+    },
+  },
+  skillIntelligence: {
+    strongSkills: [
+      {
+        skill: "JavaScript",
+        type: "technical",
+        questions: 6,
+        answered: 6,
+        score: 100,
+        accuracy: 100,
+        lastPracticedAt: "2026-12-26T10:00:00.000Z",
+        evidenceSource: "Practice History",
+        adaptation: {
+          topic: "JavaScript",
+          answered: 6,
+          sessions: 2,
+          requiredAnswers: 5,
+          requiredSessions: 2,
+          recommendedDifficulty: "hard",
+          decision: "increase",
+          evidenceSufficient: true,
+          reason: "Accuracy is 100% across 2 sessions.",
+        },
+      },
+    ],
+    improvingSkills: [
+      {
+        skill: "SQL",
+        type: "technical",
+        questions: 6,
+        answered: 6,
+        score: 33,
+        accuracy: 33,
+        lastPracticedAt: "2026-12-27T10:00:00.000Z",
+        evidenceSource: "Practice History",
+        adaptation: {
+          topic: "SQL",
+          answered: 6,
+          sessions: 2,
+          requiredAnswers: 5,
+          requiredSessions: 2,
+          recommendedDifficulty: "easy",
+          decision: "decrease",
+          evidenceSufficient: true,
+          reason: "4 incorrect responses across 2 sessions indicate SQL needs reinforcement.",
+        },
+      },
+    ],
+    weakConcepts: [
+      {
+        concept: "Window Functions",
+        topic: "SQL",
+        type: "technical",
+        incorrectCount: 3,
+        answered: 4,
+        accuracy: 25,
+        lastPracticedAt: "2026-12-27T10:00:00.000Z",
+      },
+    ],
+    practicedTopics: [
+      {
+        skill: "JavaScript",
+        type: "technical",
+        questions: 6,
+        answered: 6,
+        score: 100,
+        accuracy: 100,
+        lastPracticedAt: "2026-12-26T10:00:00.000Z",
+        adaptation: {
+          topic: "JavaScript",
+          answered: 6,
+          sessions: 2,
+          requiredAnswers: 5,
+          requiredSessions: 2,
+          recommendedDifficulty: "hard",
+          decision: "increase",
+          evidenceSufficient: true,
+          reason: "Accuracy is 100% across 2 sessions.",
+        },
+      },
+      {
+        skill: "SQL",
+        type: "technical",
+        questions: 6,
+        answered: 6,
+        score: 33,
+        accuracy: 33,
+        lastPracticedAt: "2026-12-27T10:00:00.000Z",
+        adaptation: {
+          topic: "SQL",
+          answered: 6,
+          sessions: 2,
+          requiredAnswers: 5,
+          requiredSessions: 2,
+          recommendedDifficulty: "easy",
+          decision: "decrease",
+          evidenceSufficient: true,
+          reason: "4 incorrect responses across 2 sessions indicate SQL needs reinforcement.",
+        },
+      },
+    ],
+  },
+  nextRecommendation: {
+    topic: "SQL",
+    type: "technical",
+    recommendedDifficulty: "easy",
+    decision: "decrease",
+    evidenceSufficient: true,
+    insufficientHistory: false,
+    evidenceProgress: { answered: 6, requiredAnswers: 5, sessions: 2, requiredSessions: 2 },
+    reason: "4 incorrect responses across 2 sessions indicate SQL needs reinforcement before increasing difficulty.",
+    previousPerformance: { available: true, score: 33, accuracy: 33, questions: 6, answered: 6, sessions: 2 },
+    learningObjective: "Reinforce Window Functions in SQL to raise concept accuracy above 80%.",
+  },
+};
+
+describe("Adaptive Practice Workspace (V3)", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(careerAgentService, "getState").mockResolvedValue({
+      targetRole: "Full Stack Engineer",
+      analysis: { skillGaps: [{ skill: "SQL" }] },
+    });
+  });
+
+  it("renders honest empty and insufficient-history state without fabricating scores", async () => {
+    vi.spyOn(practiceService, "getHistory").mockResolvedValue([]);
+    vi.spyOn(practiceService, "getPerformance").mockResolvedValue({ available: false, sessions: 0 });
+    vi.spyOn(practiceService, "getAdaptiveOverview").mockResolvedValue(EMPTY_ADAPTIVE_OVERVIEW);
+
+    render(
+      <MemoryRouter>
+        <PracticeCenterPage />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("AI Adaptive Practice Engine")).toBeInTheDocument();
+    expect(screen.getByText("No completed practice baseline yet")).toBeInTheDocument();
+    expect(screen.getByText("Insufficient History for Adaptation")).toBeInTheDocument();
+    expect(screen.getByText("0/5 answers · 0/2 sessions")).toBeInTheDocument();
+    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole("button", { name: /Start Node\.js Baseline/i })).toBeInTheDocument();
+  });
+
+  it("displays populated skill intelligence, weak concepts, and updates recommendation when selecting a skill", async () => {
+    vi.spyOn(practiceService, "getHistory").mockResolvedValue([
+      { sessionId: "s-1", type: "technical", topic: "SQL", difficulty: "medium", score: 33, correctAnswers: 2, totalQuestions: 6 },
+    ]);
+    vi.spyOn(practiceService, "getPerformance").mockResolvedValue({ available: true, sessions: 3, attemptedQuestions: 15, score: 73, accuracy: 73 });
+    vi.spyOn(practiceService, "getAdaptiveOverview").mockResolvedValue(POPULATED_ADAPTIVE_OVERVIEW);
+
+    render(
+      <MemoryRouter>
+        <PracticeCenterPage />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Reinforcement Step-Down")).toBeInTheDocument();
+    expect(screen.getByText("6/5 answers · 2/2 sessions")).toBeInTheDocument();
+    expect(screen.getByText("Improving (+12%)")).toBeInTheDocument();
+
+    // Switch to Weak Concepts tab
+    fireEvent.click(screen.getByRole("tab", { name: /Weak Concepts \(1\)/i }));
+    expect(await screen.findByText("Window Functions")).toBeInTheDocument();
+
+    // Switch to Strong Skills tab and select JavaScript
+    fireEvent.click(screen.getByRole("tab", { name: /Strong Skills \(1\)/i }));
+    const panel = screen.getByRole("tabpanel");
+    const jsButton = await within(panel).findByRole("button", { name: "JavaScript" });
+    fireEvent.click(jsButton);
+
+    expect(await screen.findByText("Stepping Up Difficulty")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Start Adaptive JavaScript/i })).toBeInTheDocument();
+  });
+
+  it("launches adaptive practice session, submits answers, and separates measured results from AI adaptation", async () => {
+    vi.spyOn(practiceService, "getHistory").mockResolvedValue([]);
+    vi.spyOn(practiceService, "getPerformance").mockResolvedValue(null);
+    vi.spyOn(practiceService, "getAdaptiveOverview").mockResolvedValue(POPULATED_ADAPTIVE_OVERVIEW);
+
+    const createSpy = vi.spyOn(practiceService, "createSession").mockResolvedValue({
+      sessionId: "adaptive-sess-1",
+      type: "technical",
+      topic: "SQL",
+      difficulty: "easy",
+      questionSource: "AI",
+      adaptation: POPULATED_ADAPTIVE_OVERVIEW.overview.currentAdaptation,
+      questions: [
+        {
+          questionId: "sq-1",
+          question: "Which clause assigns an output window partition?",
+          options: ["OVER (PARTITION BY ...)", "GROUP BY", "HAVING", "JOIN"],
+        },
+      ],
+    });
+
+    const submitSpy = vi.spyOn(practiceService, "submitSession").mockResolvedValue({
+      sessionId: "adaptive-sess-1",
+      type: "technical",
+      topic: "SQL",
+      difficulty: "easy",
+      score: 100,
+      accuracy: 100,
+      totalQuestions: 1,
+      attemptedQuestions: 1,
+      correctAnswers: 1,
+      recommendedDifficulty: "medium",
+      adaptation: {
+        answered: 7,
+        sessions: 3,
+        requiredAnswers: 5,
+        requiredSessions: 2,
+        decision: "increase",
+        evidenceSufficient: true,
+        recommendedDifficulty: "medium",
+        reason: "Accuracy improved across 3 sessions; ready to step up to medium.",
+      },
+      recommendations: ["Try medium difficulty or apply SQL in Coding Platform practice."],
+      results: [
+        {
+          questionId: "sq-1",
+          question: "Which clause assigns an output window partition?",
+          options: ["OVER (PARTITION BY ...)", "GROUP BY", "HAVING", "JOIN"],
+          selectedOption: "OVER (PARTITION BY ...)",
+          correctAnswer: "OVER (PARTITION BY ...)",
+          correct: true,
+          isCorrect: true,
+          explanation: "Window functions compute aggregates across partitions defined by OVER (PARTITION BY ...).",
+        },
+      ],
+    });
+
+    render(
+      <MemoryRouter>
+        <PracticeCenterPage />
+      </MemoryRouter>
+    );
+
+    const startBtn = await screen.findByRole("button", { name: /Start Adaptive SQL/i });
+    fireEvent.click(startBtn);
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "technical",
+          topic: "SQL",
+          difficulty: "adaptive",
+          count: 10,
+        })
+      );
+    });
+
+    expect(await screen.findByText("Which clause assigns an output window partition?")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("OVER (PARTITION BY ...)"));
+    fireEvent.click(screen.getByRole("button", { name: /Submit Test/i }));
+
+    await waitFor(() => {
+      expect(submitSpy).toHaveBeenCalled();
+    });
+
+    expect(await screen.findByText("Test Evaluation Complete")).toBeInTheDocument();
+    expect(screen.getByText("AI Adaptation & Next Practice Recommendation")).toBeInTheDocument();
+    expect(screen.getByText(/Accuracy improved across 3 sessions/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Start Recommended Next Session/i })).toBeInTheDocument();
+
+    // Supporting controls remain preserved
+    expect(screen.getByRole("button", { name: /Coding Arena/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Create Custom Test/i })).toBeInTheDocument();
+  });
+
+  it("preserves Quick Practice presets, Create Custom Test builder, and Coding Arena navigation", async () => {
+    vi.spyOn(practiceService, "getHistory").mockResolvedValue([]);
+    vi.spyOn(practiceService, "getPerformance").mockResolvedValue({ available: false, sessions: 0 });
+    vi.spyOn(practiceService, "getAdaptiveOverview").mockResolvedValue(EMPTY_ADAPTIVE_OVERVIEW);
+
+    const createSpy = vi.spyOn(practiceService, "createSession").mockResolvedValue({
+      sessionId: "quick-sess-1",
+      type: QUICK_PRACTICE_PRESETS[0].type,
+      topic: QUICK_PRACTICE_PRESETS[0].topic,
+      difficulty: QUICK_PRACTICE_PRESETS[0].difficulty,
+      questions: [
+        {
+          questionId: "qp-1",
+          question: "Sample quick preset question?",
+          options: ["A", "B", "C", "D"],
+        },
+      ],
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/practice"]}>
+        <Routes>
+          <Route path="/practice" element={<PracticeCenterPage />} />
+          <Route path="/coding" element={<div>Coding Arena Route Reached</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const firstPreset = QUICK_PRACTICE_PRESETS[0];
+    const presetBtn = await screen.findByRole("button", {
+      name: new RegExp(`${firstPreset.category}.*${firstPreset.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i"),
+    });
+    fireEvent.click(presetBtn);
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: firstPreset.type,
+          topic: firstPreset.topic,
+          difficulty: firstPreset.difficulty || "medium",
+        })
+      );
+    });
+
+    expect(await screen.findByText("Sample quick preset question?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Exit Test/i }));
+
+    // Open Create Custom Test modal from the dashboard header and close it
+    fireEvent.click(screen.getByRole("button", { name: /Create Custom Test/i }));
+    expect(await screen.findByRole("button", { name: /Generate Test/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Cancel/i }));
+
+    // Click Coding Arena CTA to verify route navigation remains intact
+    fireEvent.click(screen.getByRole("button", { name: /Coding Arena/i }));
+    expect(await screen.findByText("Coding Arena Route Reached")).toBeInTheDocument();
+  });
+});

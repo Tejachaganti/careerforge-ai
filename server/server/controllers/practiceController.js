@@ -254,10 +254,43 @@ const performance = async (req, res) => {
 };
 
 
+/*
+|--------------------------------------------------------------------------
+| Adaptive Practice Workspace Overview
+|--------------------------------------------------------------------------
+*/
+
+const adaptiveOverview = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const { topic, type } = req.query || {};
+
+    let careerContext = null;
+    try {
+      careerContext = await careerContextService.getContext(userId);
+    } catch (_) {
+      // Optional cross-feature evidence must not block adaptive overview
+    }
+
+    const overview = await adaptivePracticeService.getWorkspaceOverview({
+      userId,
+      topic: topic || null,
+      type: type || null,
+      careerContext,
+    });
+
+    return res.status(200).json(overview);
+  } catch (error) {
+    return sendError(res, error);
+  }
+};
+
+
 module.exports = {
   createSession,
   submitSession,
   getSession,
   history,
   performance,
+  adaptiveOverview,
 };
