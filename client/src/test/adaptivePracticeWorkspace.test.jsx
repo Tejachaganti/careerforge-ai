@@ -463,8 +463,12 @@ describe("Adaptive Practice Workspace (V3)", () => {
     expect(screen.getByText(/Accuracy improved across 3 sessions/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Start Recommended Next Session/i })).toBeInTheDocument();
 
-    // Supporting controls remain preserved
-    expect(screen.getByRole("button", { name: /Coding Arena/i })).toBeInTheDocument();
+    // Dashboard stays hidden in dedicated workspace until user exits results
+    expect(screen.queryByRole("button", { name: /Create Custom Test/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: /Done & Return/i })[0]);
+
+    // Supporting controls remain preserved upon returning to dashboard
+    expect(await screen.findByRole("button", { name: /Coding Arena/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Create Custom Test/i })).toBeInTheDocument();
   });
 
@@ -514,14 +518,93 @@ describe("Adaptive Practice Workspace (V3)", () => {
 
     expect(await screen.findByText("Sample quick preset question?")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Exit Test/i }));
+    expect(await screen.findByText("Exit Assessment?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Confirm Exit/i }));
 
     // Open Create Custom Test modal from the dashboard header and close it
-    fireEvent.click(screen.getByRole("button", { name: /Create Custom Test/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Create Custom Test/i }));
     expect(await screen.findByRole("button", { name: /Generate Test/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Cancel/i }));
 
     // Click Coding Arena CTA to verify route navigation remains intact
     fireEvent.click(screen.getByRole("button", { name: /Coding Arena/i }));
     expect(await screen.findByText("Coding Arena Route Reached")).toBeInTheDocument();
+  });
+
+  it("renders dedicated full-viewport assessment workspace with dashboard hidden, exit confirmation cancel/confirm, mobile navigator toggle, and keyboard radio selection", async () => {
+    vi.spyOn(practiceService, "getHistory").mockResolvedValue([]);
+    vi.spyOn(practiceService, "getPerformance").mockResolvedValue({ available: false, sessions: 0 });
+    vi.spyOn(practiceService, "getAdaptiveOverview").mockResolvedValue(POPULATED_ADAPTIVE_OVERVIEW);
+    vi.spyOn(practiceService, "createSession").mockResolvedValue({
+      sessionId: "workspace-qa-1",
+      type: "technical",
+      topic: "SQL",
+      difficulty: "adaptive",
+      adaptiveMode: true,
+      timeLimitMinutes: 10,
+      questions: [
+        {
+          questionId: "wq-1",
+          question: "What does DISTINCT do in SQL?",
+          concept: "Query Basics",
+          options: ["Deduplicates rows", "Sorts rows", "Joins tables", "Drops tables"],
+        },
+        {
+          questionId: "wq-2",
+          question: "Which join keeps unmatched left rows?",
+          concept: "Joins",
+          options: ["LEFT JOIN", "INNER JOIN", "CROSS JOIN", "SELF JOIN"],
+        },
+      ],
+    });
+
+    render(
+      <MemoryRouter>
+        <PracticeCenterPage />
+      </MemoryRouter>
+    );
+
+    const startBtn = await screen.findByRole("button", { name: /Start Adaptive SQL/i });
+    fireEvent.click(startBtn);
+
+    const workspace = await screen.findByTestId("active-assessment-workspace");
+    expect(workspace).toBeInTheDocument();
+    expect(workspace.className).toMatch(/fixed/);
+    expect(workspace.className).toMatch(/inset-0/);
+    expect(workspace.className).toMatch(/h-\[100dvh\]/);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    // Background Practice Center dashboard is hidden while session is active
+    expect(screen.queryByText("Practice Categories")).not.toBeInTheDocument();
+    expect(screen.queryByText("Practice History")).not.toBeInTheDocument();
+
+    // Mobile collapsible Question Navigator toggle
+    const mobileNavBtn = screen.getByRole("button", { name: /Question Navigator \(0\/2 Answered\)/i });
+    expect(mobileNavBtn).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(mobileNavBtn);
+    expect(mobileNavBtn).toHaveAttribute("aria-expanded", "true");
+
+    // Accessible radio selection via keyboard ArrowDown + Enter
+    const firstOption = screen.getByRole("radio", { name: /Deduplicates rows/i });
+    firstOption.focus();
+    fireEvent.keyDown(firstOption, { key: "ArrowDown" });
+    const secondOption = screen.getByRole("radio", { name: /Sorts rows/i });
+    expect(document.activeElement).toBe(secondOption);
+    fireEvent.keyDown(secondOption, { key: "Enter" });
+    expect(secondOption).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: /Question Navigator \(1\/2 Answered\)/i })).toBeInTheDocument();
+
+    // Exit confirmation dialog: Continue Assessment keeps session open
+    fireEvent.click(screen.getByRole("button", { name: /Exit Test/i }));
+    expect(await screen.findByText("Exit Assessment?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Continue Assessment/i }));
+    expect(screen.queryByText("Exit Assessment?")).not.toBeInTheDocument();
+    expect(screen.getByTestId("active-assessment-workspace")).toBeInTheDocument();
+
+    // Confirm Exit restores dashboard and releases scroll lock
+    fireEvent.click(screen.getByRole("button", { name: /Exit Test/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm Exit/i }));
+    expect(await screen.findByText("Practice Categories")).toBeInTheDocument();
+    expect(document.body.style.overflow).not.toBe("hidden");
   });
 });

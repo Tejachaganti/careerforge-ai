@@ -14,6 +14,7 @@ import PageHeader from "../components/ui/PageHeader"
 import AdaptiveOverviewHero from "../components/practice/AdaptiveOverviewHero"
 import AdaptiveRecommendationPanel from "../components/practice/AdaptiveRecommendationPanel"
 import SkillIntelligencePanel from "../components/practice/SkillIntelligencePanel"
+import ActiveAssessmentWorkspace from "../components/practice/ActiveAssessmentWorkspace"
 import {
   Card,
   Badge,
@@ -26,24 +27,17 @@ import {
   PRACTICE_DOMAINS,
   QUICK_PRACTICE_PRESETS,
   COMPANY_MOCK_TEST_TEMPLATES,
-  formatTimeRemaining,
   buildStructuredExplanation,
   identifyWeakTopics,
 } from "../services/practiceCenter"
 import {
   FiZap,
   FiArrowRight,
-  FiBookOpen,
-  FiAward,
-  FiRotateCcw,
   FiLayers,
   FiClock,
-  FiCheck,
   FiX,
   FiAlertCircle,
   FiSliders,
-  FiChevronRight,
-  FiChevronLeft,
 } from "react-icons/fi"
 
 function buildClientAdaptiveFallback({ historyList = [], performanceData = null, career = null, focusTopic = "JavaScript", focusType = "technical" }) {
@@ -748,6 +742,68 @@ export function PracticeCenterPage() {
     })
   }
 
+  if (activeSession) {
+    return (
+      <ActiveAssessmentWorkspace
+        activeSession={activeSession}
+        sessionTitle={sessionTitle}
+        sessionResult={sessionResult}
+        currentQIndex={currentQIndex}
+        answersByQuestion={answersByQuestion}
+        liveFeedbackByQuestion={liveFeedbackByQuestion}
+        checkingAnswer={checkingAnswer}
+        isSubmitting={isSubmitting}
+        timeRemainingSeconds={timeRemainingSeconds}
+        submitConfirmOpen={submitConfirmOpen}
+        setSubmitConfirmOpen={setSubmitConfirmOpen}
+        answeredCount={answeredCount}
+        unansweredCount={unansweredCount}
+        weakTopics={weakTopics}
+        buildStructuredExplanation={buildStructuredExplanation}
+        onSelectOption={handleSelectOption}
+        onCheckAnswer={handleCheckCurrentAnswer}
+        onJumpToQuestion={handleJumpToQuestion}
+        onPrevQuestion={handlePrevQuestion}
+        onNextQuestion={handleNextQuestion}
+        onPromptSubmit={handlePromptSubmit}
+        onFinalSubmit={handleFinalSubmit}
+        onCloseTest={handleCloseActiveTest}
+        onNavigateLearning={(topicSkill) => {
+          handleCloseActiveTest()
+          navigate(`/learning?skill=${encodeURIComponent(topicSkill || activeSession.topic)}`)
+        }}
+        onRetakeSession={() => {
+          const sessionTopic = activeSession.topic
+          const sessionType = activeSession.type
+          const sessionDiff = activeSession.difficulty
+          const sessionCount = activeSession.questions?.length || 10
+          handleCloseActiveTest()
+          startSession({
+            type: sessionType,
+            topic: sessionTopic,
+            difficulty: sessionDiff,
+            count: sessionCount,
+            title: `${sessionTopic} Retry`,
+          })
+        }}
+        onStartRecommendedNext={() => {
+          const nextTopic = weakTopics[0]?.topic || activeSession.topic
+          const nextType = activeSession.type
+          const nextDiff = sessionResult?.recommendedDifficulty || activeSession.difficulty || "adaptive"
+          handleCloseActiveTest()
+          startSession({
+            type: nextType,
+            topic: nextTopic,
+            difficulty: nextDiff,
+            count: activeSession.questions?.length || 10,
+            adaptiveMode: true,
+            title: `Recommended Next: ${nextTopic}`,
+          })
+        }}
+      />
+    )
+  }
+
   return (
     <div className="space-y-8 pb-12 max-w-7xl mx-auto">
       {/* ============================================================ */}
@@ -1417,52 +1473,7 @@ export function PracticeCenterPage() {
       )}
 
       {/* ============================================================ */}
-      {/* 9. SUBMIT CONFIRMATION MODAL                                 */}
-      {/* ============================================================ */}
-      {submitConfirmOpen && renderModalPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs cf-modal-portal">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600 text-xl">
-                <FiAlertCircle />
-              </span>
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Submit Practice Test?
-                </h3>
-                <p className="text-xs text-slate-500">
-                  You still have {unansweredCount} unanswered question{unansweredCount > 1 ? "s" : ""}.
-                </p>
-              </div>
-            </div>
-
-            <p className="text-xs text-slate-600 leading-relaxed bg-amber-50/60 p-3 rounded-xl border border-amber-200/80">
-              Unanswered questions will be evaluated as skipped/incorrect. You can return to review them or submit your answers now.
-            </p>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setSubmitConfirmOpen(false)}
-              >
-                Continue Test
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={handleFinalSubmit}
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? "Evaluating…" : "Submit Answers"}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================ */}
-      {/* 10. HISTORICAL TEST REVIEW MODAL                             */}
+      {/* 9. HISTORICAL TEST REVIEW MODAL                              */}
       {/* ============================================================ */}
       {historicalReviewSession && renderModalPortal(
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs cf-modal-portal">
@@ -1570,582 +1581,6 @@ export function PracticeCenterPage() {
                 Close Review
               </Button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================ */}
-      {/* 11. ACTIVE TEST / RESULT WORKSPACE MODAL                     */}
-      {/* ============================================================ */}
-      {activeSession && renderModalPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 p-3 md:p-4 backdrop-blur-xs cf-modal-portal">
-          <div className="w-full max-w-3xl rounded-2xl bg-white p-5 md:p-7 shadow-2xl space-y-6 max-h-[92vh] overflow-y-auto">
-            {sessionResult ? (
-              // ============================================================
-              // EVALUATION & RESULT SCREEN
-              // ============================================================
-              <div className="space-y-6">
-                {/* Header Title */}
-                <div className="text-center space-y-1">
-                  <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 text-2xl font-black mb-1">
-                    <FiAward />
-                  </div>
-                  <h2 className="text-xl font-black text-slate-900">
-                    Test Evaluation Complete
-                  </h2>
-                  {activeSession.questionSource && (
-                    <p className="text-[11px] text-slate-400">
-                      Questions: {activeSession.questionSource === "AI" ? "AI generated" : activeSession.questionSource === "hybrid" ? "AI generated with validated bank fill" : "validated practice bank"}
-                    </p>
-                  )}
-                  <p className="text-xs text-slate-500">
-                    {sessionTitle} • Difficulty: <span className="font-bold capitalize">{activeSession.difficulty}</span>
-                  </p>
-                </div>
-
-                {/* Measured Score Summary Box */}
-                <div className="rounded-2xl border border-slate-800 bg-slate-950 text-white p-5 grid grid-cols-2 sm:grid-cols-4 gap-4 shadow-sm text-center">
-                  <div>
-                    <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
-                      Score
-                    </span>
-                    <p className="text-2xl md:text-3xl font-black text-white mt-0.5">
-                      {sessionResult.score != null ? `${sessionResult.score}%` : "—"}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
-                      Accuracy
-                    </span>
-                    <p className="text-2xl md:text-3xl font-black text-emerald-400 mt-0.5">
-                      {sessionResult.accuracy != null ? `${sessionResult.accuracy}%` : "—"}
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
-                      Results Breakdown
-                    </span>
-                    <p className="text-sm font-bold text-slate-200 mt-2">
-                      <span className="text-emerald-400 font-black">{sessionResult.correctAnswers || 0}</span> Correct •{" "}
-                      <span className="text-rose-400 font-black">
-                        {(sessionResult.totalQuestions || activeSession.questions.length) - (sessionResult.correctAnswers || 0)}
-                      </span>{" "}
-                      Wrong
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
-                      Adaptive Recommendation
-                    </span>
-                    <p className="text-xs font-black text-violet-300 mt-2 uppercase">
-                      {sessionResult.recommendedDifficulty || activeSession.difficulty}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Measured vs AI Adaptation & Next Practice Decision Card */}
-                {(sessionResult.adaptation || (Array.isArray(sessionResult.recommendations) && sessionResult.recommendations.length > 0)) && (
-                  <div className="rounded-xl border border-violet-500/30 bg-[#151828] p-4 space-y-2.5 text-xs" aria-live="polite">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-violet-300">
-                        AI Adaptation & Next Practice Recommendation
-                      </span>
-                      <Badge
-                        tone={sessionResult.adaptation?.evidenceSufficient ? "emerald" : "amber"}
-                        size="xs"
-                      >
-                        {sessionResult.adaptation?.evidenceSufficient
-                          ? `Decision: ${String(sessionResult.adaptation.decision || "adapted").replace(/_/g, " ")}`
-                          : "Insufficient Evidence (5 answers / 2 sessions required)"}
-                      </Badge>
-                    </div>
-                    {sessionResult.adaptation?.reason && (
-                      <p className="text-slate-200 leading-relaxed">
-                        {sessionResult.adaptation.reason}
-                      </p>
-                    )}
-                    {Array.isArray(sessionResult.recommendations) && sessionResult.recommendations[0] && (
-                      <p className="text-sky-300 leading-relaxed">
-                        Next step: {sessionResult.recommendations[0]}
-                      </p>
-                    )}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <span className="text-[11px] text-slate-400 font-mono">
-                        {sessionResult.adaptation
-                          ? `Evidence: ${sessionResult.adaptation.answered ?? 0}/${sessionResult.adaptation.requiredAnswers ?? 5} answers · ${sessionResult.adaptation.sessions ?? 0}/${sessionResult.adaptation.requiredSessions ?? 2} sessions`
-                          : "Measured results shown above; recommendations update as history grows."}
-                      </span>
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        onClick={() => {
-                          const nextTopic = weakTopics[0]?.topic || activeSession.topic
-                          const nextType = activeSession.type
-                          const nextDiff = sessionResult.recommendedDifficulty || activeSession.difficulty || "adaptive"
-                          handleCloseActiveTest()
-                          startSession({
-                            type: nextType,
-                            topic: nextTopic,
-                            difficulty: nextDiff,
-                            count: activeSession.questions?.length || 10,
-                            title: `Recommended Next: ${nextTopic}`,
-                          })
-                        }}
-                      >
-                        Start Recommended Next Session →
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Weak Topics Analysis */}
-                {weakTopics.length > 0 && (
-                  <Card variant="default" className="p-4 md:p-5 space-y-3 bg-amber-50/40 border-amber-200">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <FiAlertCircle className="text-amber-600" />
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-amber-900">
-                          Recommended Review & Weak Topics ({weakTopics.length})
-                        </h4>
-                      </div>
-                      <Badge tone="amber" size="xs">Needs Reinforcement</Badge>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                      {weakTopics.map((item, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center justify-between p-3 rounded-xl bg-white border border-amber-200/80 shadow-2xs"
-                        >
-                          <div>
-                            <span className="font-bold text-slate-900 capitalize block">
-                              {item.topic}
-                            </span>
-                            <span className="text-[10px] text-slate-400">
-                              {item.incorrectCount} incorrect in this test
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              onClick={() => {
-                                handleCloseActiveTest()
-                                navigate(`/learning?skill=${encodeURIComponent(item.topic)}`)
-                              }}
-                              className="px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold text-[11px] cursor-pointer"
-                            >
-                              Learn This →
-                            </button>
-                            <button
-                              onClick={() => {
-                                handleCloseActiveTest()
-                                startSession({
-                                  type: activeSession.type,
-                                  topic: item.topic,
-                                  difficulty: activeSession.difficulty,
-                                  count: 10,
-                                  title: `Reinforcement: ${item.topic}`,
-                                })
-                              }}
-                              className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] cursor-pointer"
-                            >
-                              Practice
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </Card>
-                )}
-
-                {/* Question-by-Question Evaluation List */}
-                <div className="space-y-3">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Question-by-Question Detailed Review
-                  </h4>
-
-                  <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-                    {(sessionResult.results || activeSession.questions || []).map((res, idx) => {
-                      const isCorrect = Boolean(res.correct || res.isCorrect)
-                      const isSkipped = !res.selectedOption && !res.answer
-                      const struct = buildStructuredExplanation(res, res)
-
-                      return (
-                        <div
-                          key={idx}
-                          className={`rounded-xl p-4 border text-xs space-y-3 ${
-                            isCorrect
-                              ? "bg-emerald-50/40 border-emerald-200"
-                              : isSkipped
-                              ? "bg-slate-50 border-slate-200"
-                              : "bg-rose-50/40 border-rose-200"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="font-bold text-slate-900 leading-snug">
-                              Q{idx + 1}: {res.question}
-                            </span>
-                            <Badge
-                              tone={isCorrect ? "emerald" : isSkipped ? "slate" : "rose"}
-                              size="xs"
-                            >
-                              {isCorrect ? "Correct ✓" : isSkipped ? "Skipped —" : "Incorrect ✗"}
-                            </Badge>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                            <div className="rounded-lg bg-white p-2.5 border border-slate-200/80">
-                              <span className="font-bold text-slate-500 block text-[10px] uppercase">
-                                Your Answer:
-                              </span>
-                              <span
-                                className={`font-semibold ${
-                                  isCorrect
-                                    ? "text-emerald-800"
-                                    : isSkipped
-                                    ? "text-slate-400"
-                                    : "text-rose-800"
-                                }`}
-                              >
-                                {res.selectedOption || res.answer || "Skipped"}
-                              </span>
-                            </div>
-
-                            <div className="rounded-lg bg-white p-2.5 border border-slate-200/80">
-                              <span className="font-bold text-slate-500 block text-[10px] uppercase">
-                                Correct Answer:
-                              </span>
-                              <span className="font-semibold text-emerald-800">
-                                {res.correctAnswer}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Simple Explanation Block */}
-                          <div className="rounded-lg bg-white/95 p-3 border border-slate-200/80 space-y-2 text-slate-700">
-                            {!isCorrect && res.whyIncorrect && (
-                              <div className="rounded-lg bg-rose-50 p-2.5 border border-rose-200/70">
-                                <strong className="text-rose-800 block text-[10px] uppercase tracking-wider mb-0.5">Why this answer missed</strong>
-                                <p className="leading-relaxed text-rose-900">{res.whyIncorrect}</p>
-                              </div>
-                            )}
-                            <div>
-                              <strong className="text-slate-900 block text-[10px] uppercase tracking-wider mb-0.5">
-                                Simple Explanation:
-                              </strong>
-                              <p className="leading-relaxed text-slate-600">{struct.simpleExplanation}</p>
-                            </div>
-
-                            {struct.example && (
-                              <div className="bg-slate-50 p-2 rounded-md font-mono text-[11px] text-slate-800 border border-slate-200/60">
-                                <span className="text-[10px] font-sans font-bold text-slate-500 block mb-0.5">
-                                  Example:
-                                </span>
-                                {struct.example}
-                              </div>
-                            )}
-
-                            <div className="text-indigo-900 bg-indigo-50/70 p-2 rounded-md border border-indigo-100">
-                              <strong className="block text-[10px] uppercase tracking-wider text-indigo-700 mb-0.5">
-                                Key Point / Remember:
-                              </strong>
-                              <span>{struct.keyPoint}</span>
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-
-                {/* Ecosystem Bridges */}
-                <div className="flex flex-col sm:flex-row items-center gap-2 pt-3 border-t border-slate-100">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full"
-                    onClick={() => {
-                      handleCloseActiveTest()
-                      navigate(`/learning?skill=${encodeURIComponent(activeSession.topic)}`)
-                    }}
-                  >
-                    <FiBookOpen className="mr-1.5 text-indigo-600" /> Deep Dive in Learning
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="w-full"
-                    onClick={() => {
-                      const sessionTopic = activeSession.topic
-                      const sessionType = activeSession.type
-                      handleCloseActiveTest()
-                      startSession({
-                        type: sessionType,
-                        topic: sessionTopic,
-                        difficulty: activeSession.difficulty,
-                        count: activeSession.questions?.length || 10,
-                        title: `${sessionTopic} Retry`,
-                      })
-                    }}
-                  >
-                    <FiRotateCcw className="mr-1.5" /> Retake Test
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="w-full"
-                    onClick={handleCloseActiveTest}
-                  >
-                    Done & Return
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              // ============================================================
-              // ACTIVE TEST TAKING INTERFACE
-              // ============================================================
-              <div className="space-y-4">
-                {/* Top Test Bar */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                  <div>
-                    <span className="text-[10px] font-black uppercase tracking-wider text-indigo-600">
-                      {activeSession.type?.toUpperCase()} ASSESSMENT
-                    </span>
-                    <h3 className="text-base font-black text-slate-900">
-                      {sessionTitle}
-                    </h3>
-                    <p className="text-[11px] text-slate-500">
-                      {activeSession.questionSource === "AI" ? "AI-generated questions" : activeSession.questionSource === "hybrid" ? "AI questions with validated bank fill" : "Validated practice bank"}
-                      {activeSession.adaptation?.evidenceSufficient ? ` · Adaptive evidence: ${activeSession.adaptation.accuracy}% across ${activeSession.adaptation.sessions} sessions` : " · Building topic history"}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {timeRemainingSeconds !== null && (
-                      <div
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl font-mono text-xs font-bold border transition ${
-                          timeRemainingSeconds < 120
-                            ? "bg-rose-50 border-rose-300 text-rose-700 animate-pulse"
-                            : "bg-slate-100 border-slate-200 text-slate-800"
-                        }`}
-                      >
-                        <FiClock className="text-xs" />
-                        <span>Time Remaining: {formatTimeRemaining(timeRemainingSeconds)}</span>
-                      </div>
-                    )}
-                    <Badge tone="indigo">
-                      Question {currentQIndex + 1} of {activeSession.questions?.length || 10}
-                    </Badge>
-                  </div>
-                </div>
-
-                {/* Progress Bar */}
-                <ProgressBar
-                  value={((currentQIndex + 1) / (activeSession.questions?.length || 10)) * 100}
-                  color="indigo"
-                  size="sm"
-                />
-
-                {/* Question Navigator Grid */}
-                <div className="space-y-1.5 bg-slate-50 p-3 rounded-xl border border-slate-200/70">
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 font-semibold">
-                    <span>Question Navigator:</span>
-                    <span>{answeredCount} of {activeSession.questions?.length || 10} Answered</span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {activeSession.questions?.map((q, idx) => {
-                      const qId = q.questionId || `q_${idx + 1}`
-                      const isAnswered = Boolean(answersByQuestion[qId])
-                      const isCurrent = idx === currentQIndex
-
-                      return (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => handleJumpToQuestion(idx)}
-                          className={`h-7 w-7 rounded-lg text-xs font-bold transition flex items-center justify-center cursor-pointer ${
-                            isCurrent
-                              ? "bg-indigo-600 text-white ring-2 ring-indigo-500/40 shadow-xs"
-                              : isAnswered
-                              ? "bg-emerald-50 text-emerald-800 border border-emerald-300"
-                              : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
-                          }`}
-                          title={`Question ${idx + 1}: ${isAnswered ? "Answered" : "Unanswered"}`}
-                        >
-                          {idx + 1}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-
-                {/* Question Prompt & Option Cards */}
-                {currentQ && (() => {
-                  const liveFeedback = liveFeedbackByQuestion[currentQId] || null
-                  return (
-                    <div className="space-y-4 pt-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone="indigo" size="xs">
-                          Difficulty: {currentQ.difficulty || activeSession.currentDifficulty || activeSession.difficulty || "medium"}
-                        </Badge>
-                        {currentQ.concept && (
-                          <Badge tone="slate" size="xs">
-                            Concept: {currentQ.concept}
-                          </Badge>
-                        )}
-                      </div>
-
-                      <h4 className="text-sm md:text-base font-bold text-slate-900 leading-snug">
-                        {currentQ.question}
-                      </h4>
-
-                      {/* Radio Option Choices (Strictly hidden answers until checked or submitted) */}
-                      <div className="space-y-2.5">
-                        {currentQ.options?.map((opt, oIdx) => {
-                          const isChosen = currentSelectedOption === opt
-                          const optionLetter = String.fromCharCode(65 + oIdx)
-                          const isCheckedCorrect = liveFeedback && String(liveFeedback.correctAnswer || "") === String(opt)
-                          const isCheckedWrong = liveFeedback && isChosen && !liveFeedback.correct
-
-                          return (
-                            <div
-                              key={oIdx}
-                              onClick={() => handleSelectOption(opt)}
-                              className={`flex items-center gap-3 rounded-xl p-3.5 border transition text-xs md:text-sm font-medium ${
-                                liveFeedback ? "cursor-default" : "cursor-pointer"
-                              } ${
-                                isCheckedCorrect
-                                  ? "border-emerald-500 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-500/30"
-                                  : isCheckedWrong
-                                  ? "border-rose-500 bg-rose-50 text-rose-950 ring-1 ring-rose-500/30"
-                                  : isChosen
-                                  ? "border-indigo-600 bg-indigo-50/70 text-indigo-950 ring-2 ring-indigo-500/20 shadow-xs"
-                                  : "border-slate-200/90 hover:border-slate-300 hover:bg-slate-50 text-slate-700"
-                              }`}
-                            >
-                              <span
-                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg font-bold text-xs ${
-                                  isCheckedCorrect
-                                    ? "bg-emerald-600 text-white"
-                                    : isCheckedWrong
-                                    ? "bg-rose-600 text-white"
-                                    : isChosen
-                                    ? "bg-indigo-600 text-white"
-                                    : "bg-slate-100 text-slate-500"
-                                }`}
-                              >
-                                {optionLetter}
-                              </span>
-                              <span className="leading-relaxed">{opt}</span>
-                            </div>
-                          )
-                        })}
-                      </div>
-
-                      {/* Coach Immediate Concept Feedback & Next-Step Behavior */}
-                      {liveFeedback && (
-                        <div
-                          aria-live="polite"
-                          className={`rounded-xl border p-4 text-xs space-y-2.5 ${
-                            liveFeedback.correct
-                              ? "border-emerald-500/40 bg-emerald-950/60 text-emerald-100"
-                              : "border-rose-500/40 bg-rose-950/60 text-rose-100"
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-black uppercase tracking-wider text-[11px]">
-                              {liveFeedback.correct ? "Correct ✓ Concept Verified" : "Not Quite ✗ — Review Concept"}
-                            </span>
-                            {liveFeedback.concept && (
-                              <Badge tone={liveFeedback.correct ? "emerald" : "rose"} size="xs">
-                                {liveFeedback.concept}
-                              </Badge>
-                            )}
-                          </div>
-
-                          {!liveFeedback.correct && liveFeedback.whyIncorrect && (
-                            <p className="text-rose-200 leading-relaxed">
-                              <strong>Why this missed:</strong> {liveFeedback.whyIncorrect}
-                            </p>
-                          )}
-
-                          <p className="text-slate-100 leading-relaxed">
-                            <strong>Explanation:</strong> {liveFeedback.explanation}
-                          </p>
-
-                          {liveFeedback.adaptationUpdate?.reason && (
-                            <div className="rounded-lg bg-slate-950/85 border border-slate-700/80 p-3 text-[11px] text-slate-200">
-                              <strong className="text-violet-300 uppercase tracking-wider text-[10px] block mb-0.5">
-                                Adaptive Coach Next Step:
-                              </strong>
-                              <span>{liveFeedback.adaptationUpdate.reason}</span>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })()}
-
-                {/* Footer Navigation & Submit */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={handleCloseActiveTest}
-                      disabled={isSubmitting || checkingAnswer}
-                    >
-                      Exit Test
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={currentQIndex === 0 || isSubmitting || checkingAnswer}
-                      onClick={handlePrevQuestion}
-                    >
-                      <FiChevronLeft className="mr-1" /> Previous
-                    </Button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {activeSession.adaptiveMode &&
-                      currentSelectedOption &&
-                      !liveFeedbackByQuestion[currentQId] &&
-                      typeof practiceService.submitAnswer === "function" && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={handleCheckCurrentAnswer}
-                          disabled={checkingAnswer || isSubmitting}
-                        >
-                          {checkingAnswer ? "Checking…" : "Check Answer & Feedback"}
-                        </Button>
-                      )}
-
-                    {currentQIndex + 1 < (activeSession.questions?.length || 0) && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={handleNextQuestion}
-                        disabled={isSubmitting || checkingAnswer}
-                      >
-                        Next <FiChevronRight className="ml-1" />
-                      </Button>
-                    )}
-
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={handlePromptSubmit}
-                      disabled={isSubmitting || checkingAnswer}
-                    >
-                      {isSubmitting ? "Evaluating…" : "Submit Test"} <FiCheck className="ml-1" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
         </div>
       )}
