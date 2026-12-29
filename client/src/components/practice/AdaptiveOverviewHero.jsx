@@ -1,15 +1,23 @@
-import { Card, Badge } from "../ui/DesignSystem";
-import { FiTrendingUp, FiTarget, FiCheckCircle, FiSliders, FiActivity } from "react-icons/fi";
+import { Card, Badge, Button, ProgressBar } from "../ui/DesignSystem";
+import { FiTrendingUp, FiTrendingDown, FiMinus, FiZap, FiActivity, FiCheckCircle, FiShield } from "react-icons/fi";
 
-function formatTrendLabel(trend) {
-  if (!trend?.available) return "Needs 2+ sessions";
-  if (trend.direction === "improving") return `Improving (+${trend.difference || 0}%)`;
-  if (trend.direction === "declining") return `Declining (${trend.difference || 0}%)`;
-  return "Stable";
+const CONFIDENCE_META = {
+  verified: { label: "Verified Evidence", tone: "emerald" },
+  developing: { label: "Developing Evidence", tone: "indigo" },
+  insufficient: { label: "Calibrating Baseline", tone: "amber" },
+};
+
+function formatShortDate(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
 export default function AdaptiveOverviewHero({
   loading,
+  coachSummary,
+  learningProgress,
   overview,
   nextRecommendation,
   targetRole,
@@ -18,155 +26,174 @@ export default function AdaptiveOverviewHero({
   attemptedCount,
   avgScore,
   avgAccuracy,
-  skillIntelligence,
+  isSubmitting,
+  onStartAdaptiveSession,
 }) {
   const adaptation = overview?.currentAdaptation;
-  const threshold = nextRecommendation?.evidenceProgress || {
-    answered: adaptation?.answered ?? 0,
-    requiredAnswers: adaptation?.requiredAnswers ?? 5,
-    sessions: adaptation?.sessions ?? 0,
-    requiredSessions: adaptation?.requiredSessions ?? 2,
-  };
-  const evidenceSufficient = Boolean(adaptation?.evidenceSufficient);
-  const currentDifficulty = adaptation?.recommendedDifficulty || nextRecommendation?.recommendedDifficulty || "medium";
   const focusTopic = overview?.currentFocus || nextRecommendation?.topic || topGapSkill || "JavaScript";
-  const trend = overview?.trend;
-  const weakestSkill = skillIntelligence?.improvingSkills?.[0];
-  const strongestSkill = skillIntelligence?.strongSkills?.[0];
+  const currentDifficulty = adaptation?.recommendedDifficulty || nextRecommendation?.recommendedDifficulty || "medium";
+  const confidenceKey = coachSummary?.confidence || (adaptation?.evidenceSufficient ? "developing" : "insufficient");
+  const confidenceBadge = CONFIDENCE_META[confidenceKey] || CONFIDENCE_META.insufficient;
+  const timeline = learningProgress?.timeline || [];
+  const delta = learningProgress?.delta;
 
   return (
     <div className="space-y-4">
-      {/* Three-column immediate signal strip: Where you stand / What needs improvement / What to practice next */}
-      <div className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900/95 via-slate-900 to-[#18142b] p-4 sm:p-5 shadow-lg">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="space-y-1.5 border-b md:border-b-0 md:border-r border-slate-800/90 pb-3 md:pb-0 md:pr-4">
-            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-violet-300">
-              <FiActivity className="shrink-0" />
-              <span>Where You Stand</span>
+      {/* Primary AI Practice Coach Hero */}
+      <div className="rounded-2xl border border-violet-500/25 bg-gradient-to-br from-slate-900 via-[#131726] to-[#1a1530] p-5 md:p-6 shadow-xl space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+          <div className="space-y-2.5 max-w-3xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-violet-300">
+                <FiActivity className="shrink-0" />
+                AI Practice Coach
+              </span>
+              <Badge tone={confidenceBadge.tone} size="xs">
+                <FiShield className="mr-1 text-[10px]" />
+                {confidenceBadge.label}
+              </Badge>
+              {targetRole && (
+                <Badge tone="indigo" size="xs">
+                  Role: {targetRole}
+                </Badge>
+              )}
             </div>
-            <p className="text-sm font-bold text-slate-100">
+
+            <h2 className="text-lg sm:text-xl font-black text-slate-100 leading-snug">
               {loading && completedCount === 0
-                ? "Checking practice history…"
-                : completedCount > 0
-                ? `${avgAccuracy !== null ? `${avgAccuracy}% accuracy` : "Baseline active"} across ${completedCount} session${completedCount === 1 ? "" : "s"}`
-                : "No completed practice baseline yet"}
-            </p>
-            <p className="text-xs text-slate-400">
-              {strongestSkill
-                ? `Strongest verified area: ${strongestSkill.skill}${strongestSkill.accuracy != null ? ` (${strongestSkill.accuracy}%)` : ""}`
-                : `Target Role: ${targetRole}`}
+                ? "Reviewing your practice history and skill signals…"
+                : coachSummary?.headline || `Let's sharpen ${focusTopic} next.`}
+            </h2>
+
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              {coachSummary?.message ||
+                "Start a short adaptive session so I can observe your responses, identify concept-level weak areas, and calibrate difficulty from real performance."}
             </p>
           </div>
 
-          <div className="space-y-1.5 border-b md:border-b-0 md:border-r border-slate-800/90 pb-3 md:pb-0 md:pr-4">
-            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-              <FiTarget className="shrink-0" />
-              <span>Needs Improvement</span>
-            </div>
-            <p className="text-sm font-bold text-slate-100">
-              {weakestSkill
-                ? `${weakestSkill.skill}${weakestSkill.accuracy != null ? ` (${weakestSkill.accuracy}% accuracy)` : " (Needs baseline)"}`
-                : "No measured weak areas yet"}
-            </p>
-            <p className="text-xs text-slate-400">
-              {skillIntelligence?.weakConcepts?.[0]
-                ? `Top concept gap: ${skillIntelligence.weakConcepts[0].concept} (${skillIntelligence.weakConcepts[0].incorrectCount} missed)`
-                : "Complete a session to surface concept-level weak areas"}
-            </p>
+          <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
+            <Button
+              variant="gradient"
+              size="md"
+              disabled={isSubmitting}
+              onClick={onStartAdaptiveSession}
+            >
+              <FiZap className="mr-1.5" />
+              {isSubmitting ? "Preparing Session…" : coachSummary?.actionLabel || `Start ${focusTopic} Practice`}
+            </Button>
+            <span className="text-[11px] text-slate-400 sm:text-right">
+              Focus: <strong className="text-slate-200">{focusTopic}</strong> ·{" "}
+              <span className="capitalize text-violet-300 font-semibold">{currentDifficulty}</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Measured Snapshot Strip (concise verified metrics without fake percentages) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-slate-800/90">
+          <div className="rounded-xl bg-slate-950/60 border border-slate-800/90 px-3.5 py-2.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+              Tests Completed
+            </span>
+            <span className="text-lg font-black text-slate-100 mt-0.5 block">
+              {completedCount}
+            </span>
           </div>
 
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-sky-300">
-              <FiCheckCircle className="shrink-0" />
-              <span>Practice Next</span>
-            </div>
-            <p className="text-sm font-bold text-slate-100">
-              {focusTopic} · <span className="capitalize text-violet-300">{currentDifficulty}</span>
-            </p>
-            <p className="text-xs text-slate-400">
-              {evidenceSufficient
-                ? `Adaptive engine active (${threshold.answered} answers across ${threshold.sessions} sessions)`
-                : `Calibration: ${threshold.answered}/${threshold.requiredAnswers} answers · ${threshold.sessions}/${threshold.requiredSessions} sessions`}
-            </p>
+          <div className="rounded-xl bg-slate-950/60 border border-slate-800/90 px-3.5 py-2.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+              Questions Attempted
+            </span>
+            <span className="text-lg font-black text-slate-100 mt-0.5 block">
+              {attemptedCount}
+            </span>
+          </div>
+
+          <div className="rounded-xl bg-slate-950/60 border border-slate-800/90 px-3.5 py-2.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+              Average Score
+            </span>
+            <span className="text-lg font-black text-violet-300 mt-0.5 block">
+              {avgScore != null ? `${avgScore}%` : "—"}
+            </span>
+          </div>
+
+          <div className="rounded-xl bg-slate-950/60 border border-slate-800/90 px-3.5 py-2.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+              Overall Accuracy
+            </span>
+            <span className="text-lg font-black text-emerald-400 mt-0.5 block">
+              {avgAccuracy != null ? `${avgAccuracy}%` : "—"}
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Measured Practice KPI Strip (never fabricated) */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <Card variant="default" className="p-4 flex flex-col justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Tests Completed
-          </span>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-black text-slate-100">
-              {completedCount}
-            </span>
-            <span className="text-xs text-slate-400">sessions</span>
-          </div>
-        </Card>
-
-        <Card variant="default" className="p-4 flex flex-col justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Questions Attempted
-          </span>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-black text-slate-100">
-              {attemptedCount}
-            </span>
-            <span className="text-xs text-slate-400">questions</span>
-          </div>
-        </Card>
-
-        <Card variant="default" className="p-4 flex flex-col justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Average Score
-          </span>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-black text-violet-300">
-              {avgScore != null ? `${avgScore}%` : "—"}
-            </span>
-            <span className="text-xs text-slate-400">mastery</span>
-          </div>
-        </Card>
-
-        <Card variant="default" className="p-4 flex flex-col justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Overall Accuracy
-          </span>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-black text-emerald-400">
-              {avgAccuracy != null ? `${avgAccuracy}%` : "—"}
-            </span>
-            <span className="text-xs text-slate-400">
-              <FiTrendingUp className="inline mr-1 text-[11px]" />
-              {formatTrendLabel(trend)}
-            </span>
-          </div>
-        </Card>
-
-        <Card variant="default" className="p-4 col-span-2 lg:col-span-1 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Adaptive Focus
-            </span>
-            <Badge tone={evidenceSufficient ? "emerald" : "amber"} size="xs">
-              {evidenceSufficient ? "Adapted" : "Calibrating"}
-            </Badge>
-          </div>
-          <div className="mt-2 space-y-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <Badge tone="indigo" size="xs">{targetRole}</Badge>
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold capitalize text-sky-300">
-                <FiSliders className="text-[10px]" /> {currentDifficulty}
-              </span>
+      {/* Learning Progress Across Sessions */}
+      <Card variant="default" className="p-4 md:p-5 border-slate-800 bg-slate-900/90 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            {learningProgress?.direction === "improving" ? (
+              <FiTrendingUp className="text-emerald-400" />
+            ) : learningProgress?.direction === "declining" ? (
+              <FiTrendingDown className="text-amber-300" />
+            ) : (
+              <FiMinus className="text-slate-400" />
+            )}
+            <div>
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-100">
+                Learning Progress
+              </h3>
+              <p className="text-xs text-slate-400">
+                {learningProgress?.headline || "Complete at least 2 sessions to measure cross-session improvement."}
+              </p>
             </div>
-            <span className="text-xs font-bold text-slate-200 block truncate">
-              Focus: {focusTopic}
-            </span>
           </div>
-        </Card>
-      </div>
+
+          {typeof delta === "number" && timeline.length >= 2 ? (
+            <Badge tone={delta > 0 ? "emerald" : delta < 0 ? "amber" : "slate"} size="xs">
+              {delta > 0 ? `+${delta}% across sessions` : delta < 0 ? `${delta}% recent shift` : "Steady trajectory"}
+            </Badge>
+          ) : (
+            <Badge tone="slate" size="xs">
+              {timeline.length}/2 sessions for trend
+            </Badge>
+          )}
+        </div>
+
+        {timeline.length > 0 ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 pt-1">
+            {timeline.map((step, idx) => (
+              <div
+                key={step.sessionId || idx}
+                className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-1 text-[10px]">
+                  <span className="font-bold text-slate-300 truncate">{step.topic}</span>
+                  <span className="font-mono text-slate-400">{formatShortDate(step.completedAt) || `#${idx + 1}`}</span>
+                </div>
+                <div className="flex items-baseline justify-between gap-1">
+                  <span className="text-sm font-black text-slate-100">
+                    {step.accuracy != null ? `${step.accuracy}%` : step.score != null ? `${step.score}%` : "—"}
+                  </span>
+                  <span className="text-[10px] capitalize text-violet-300 font-semibold">
+                    {step.difficulty}
+                  </span>
+                </div>
+                <ProgressBar
+                  value={step.accuracy ?? step.score ?? 0}
+                  color={(step.accuracy ?? step.score ?? 0) >= 75 ? "emerald" : (step.accuracy ?? step.score ?? 0) >= 50 ? "indigo" : "amber"}
+                  size="sm"
+                />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-slate-800/80 bg-slate-950/50 px-3.5 py-2.5 flex items-center gap-2 text-xs text-slate-400">
+            <FiCheckCircle className="text-slate-500 shrink-0" />
+            <span>No sessions completed yet — your accuracy timeline will populate automatically after your first practice attempt.</span>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

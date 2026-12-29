@@ -4,6 +4,7 @@ const express = require("express");
 
 const {
   createSession,
+  answerQuestion,
   submitSession,
   getSession,
   history,
@@ -35,6 +36,12 @@ router.use(protect);
 router.post(
   "/session",
   createSession
+);
+
+// Evaluate single answer with adaptive feedback and next-question adjustment
+router.post(
+  "/session/:sessionId/answer",
+  answerQuestion
 );
 
 // Submit practice answers

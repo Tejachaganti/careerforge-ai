@@ -33,16 +33,13 @@ function calculateTrend(sessions) {
     };
   }
 
-  const recent = sessions
-    .slice(0, Math.min(3, sessions.length))
-    .map((item) => item.score);
+  const recent = sessions.length <= 3
+    ? sessions.slice(0, 1).map((item) => item.score)
+    : sessions.slice(0, 3).map((item) => item.score);
 
-  const previous = sessions
-    .slice(
-      Math.min(3, sessions.length),
-      Math.min(6, sessions.length)
-    )
-    .map((item) => item.score);
+  const previous = sessions.length <= 3
+    ? sessions.slice(1).map((item) => item.score)
+    : sessions.slice(3, 6).map((item) => item.score);
 
   if (!previous.length) {
     return {

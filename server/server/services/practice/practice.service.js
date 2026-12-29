@@ -6,7 +6,8 @@ const {
 
 const PracticeAttempt =
   require("../../models/PracticeAttempt");
-const { adaptivePracticeService } = require("./adaptivePractice.service");
+const { adaptivePracticeService, evaluateMidSessionAdjustment } = require("./adaptivePractice.service");
+const { isSemanticDuplicate } = require("./practiceQuestionUniqueness");
 
 const PRACTICE_TYPES = Object.freeze({
   TECHNICAL: "technical",
@@ -312,10 +313,12 @@ class PracticeService {
       PracticeAttempt,
     adaptive = adaptivePracticeService,
     learningProgress = null,
+    questionService = null,
   } = {}) {
     this.model = model;
     this.adaptive = adaptive;
     this.learningProgress = learningProgress;
+    this.questionService = questionService;
   }
 
 
@@ -325,6 +328,8 @@ class PracticeService {
     topic = "",
     difficulty = "medium",
     questions = [],
+    adaptiveMode = false,
+    weakConceptsTargeted = [],
   }) {
     assertUserId(userId);
 
@@ -370,6 +375,15 @@ class PracticeService {
         difficulty:
           normalizedDifficulty,
 
+        currentDifficulty:
+          normalizedDifficulty,
+
+        adaptiveMode:
+          Boolean(adaptiveMode),
+
+        weakConceptsTargeted:
+          Array.isArray(weakConceptsTargeted) ? weakConceptsTargeted.slice(0, 8) : [],
+
         questions:
           normalizedQuestions,
 
@@ -383,6 +397,233 @@ class PracticeService {
     return this.sanitizeSession(
       session
     );
+  }
+
+
+  async submitAnswer({
+    userId,
+    sessionId,
+    questionId,
+    selectedOption,
+    answer,
+    timeTakenSeconds = null,
+  }) {
+    assertUserId(userId);
+
+    if (!sessionId) {
+      throw new Error("sessionId is required.");
+    }
+    if (!questionId) {
+      throw new Error("questionId is required.");
+    }
+
+    const session = await this.model.findOne({
+      userId,
+      sessionId,
+    });
+
+    if (!session) {
+      throw new Error("Practice session was not found.");
+    }
+
+    const questions = Array.isArray(session.questions) ? session.questions : [];
+    const questionIndex = questions.findIndex((q) => String(q.questionId) === String(questionId));
+    if (questionIndex === -1) {
+      throw new Error("Question was not found in this practice session.");
+    }
+
+    const question = questions[questionIndex];
+    const rawOpt = selectedOption !== undefined && selectedOption !== null ? selectedOption : answer;
+    const cleanSelected = String(rawOpt ?? "").trim();
+    if (!cleanSelected) {
+      throw new Error("selectedOption is required.");
+    }
+
+    if (Array.isArray(question.options) && question.options.length > 0) {
+      const isAllowed = question.options.some(
+        (opt) => String(opt).trim().toLowerCase() === cleanSelected.toLowerCase()
+      );
+      if (!isAllowed) {
+        throw new Error(`Invalid option selected: "${cleanSelected}" is not an option for question "${question.questionId}".`);
+      }
+    }
+
+    const isCorrect =
+      String(cleanSelected).toLowerCase() === String(question.correctAnswer || "").trim().toLowerCase();
+
+    if (!Array.isArray(session.answers)) {
+      session.answers = [];
+    }
+
+    const existingIdx = session.answers.findIndex((a) => String(a.questionId) === String(question.questionId));
+    const answerRecord = {
+      questionId: question.questionId,
+      answer: cleanSelected,
+      selectedOption: cleanSelected,
+      correct: isCorrect,
+      score: isCorrect ? 1 : 0,
+      timeTakenSeconds: typeof timeTakenSeconds === "number" && timeTakenSeconds >= 0 ? timeTakenSeconds : null,
+    };
+
+    if (existingIdx >= 0) {
+      session.answers[existingIdx] = answerRecord;
+    } else {
+      session.answers.push(answerRecord);
+    }
+
+    if (session.status === "created") {
+      session.status = "in_progress";
+    }
+
+    const answeredEntries = session.answers.filter((a) => a && (a.selectedOption || a.answer));
+    const answeredCount = answeredEntries.length;
+    const correctCount = answeredEntries.filter((a) => Boolean(a.correct)).length;
+
+    const currentDifficulty = session.currentDifficulty || session.difficulty || "medium";
+    let historicalAdaptation = null;
+    if (session.adaptiveMode && typeof this.adaptive?.analyze === "function") {
+      try {
+        historicalAdaptation = await this.adaptive.analyze({
+          userId,
+          topic: session.topic,
+          requestedDifficulty: currentDifficulty,
+        });
+      } catch (_) {
+        historicalAdaptation = null;
+      }
+    }
+
+    const adjustment = session.adaptiveMode
+      ? evaluateMidSessionAdjustment({
+          historicalAdaptation,
+          session,
+          currentDifficulty,
+        })
+      : {
+          shouldAdjust: false,
+          fromDifficulty: currentDifficulty,
+          toDifficulty: currentDifficulty,
+          targetWeakConcepts: [],
+          reason: "Standard practice mode preserves your configured session difficulty.",
+        };
+
+    // If difficulty adapts and an unanswered question follows, fetch 1 deduplicated targeted question
+    let nextQuestionReplacement = null;
+    const answeredSet = new Set(answeredEntries.map((a) => String(a.questionId)));
+    const nextUnansweredIndex = questions.findIndex(
+      (q, idx) => idx > questionIndex && !answeredSet.has(String(q.questionId))
+    );
+
+    if (session.adaptiveMode && adjustment.shouldAdjust && nextUnansweredIndex !== -1) {
+      const qSvc = this.questionService || (() => {
+        try {
+          return require("./practiceQuestion.service").practiceQuestionService;
+        } catch (_) {
+          return null;
+        }
+      })();
+
+      if (qSvc && typeof qSvc.generate === "function") {
+        try {
+          const generated = await qSvc.generate({
+            userId,
+            type: session.type,
+            topic: session.topic,
+            difficulty: adjustment.toDifficulty,
+            count: 1,
+            weakAreas: adjustment.targetWeakConcepts,
+            extraExcludedIds: questions.map((q) => q.questionId),
+            extraSeenQuestions: questions,
+          });
+          const candidate = generated?.questions?.[0];
+          if (
+            candidate &&
+            !questions.some((q) => String(q.questionId) === String(candidate.questionId)) &&
+            !isSemanticDuplicate(candidate, questions, { threshold: 0.70 }).isDuplicate
+          ) {
+            session.questions[nextUnansweredIndex] = {
+              questionId: candidate.questionId,
+              type: session.type,
+              topic: candidate.topic || session.topic,
+              difficulty: adjustment.toDifficulty,
+              question: candidate.question,
+              options: candidate.options || [],
+              correctAnswer: candidate.correctAnswer ?? null,
+              explanation: candidate.explanation || "",
+              optionExplanations: candidate.optionExplanations || {},
+              concept: candidate.concept || candidate.skill || candidate.topic || session.topic || "",
+              codingLanguage: candidate.codingLanguage || null,
+              timeLimitSeconds: candidate.timeLimitSeconds ?? null,
+            };
+            nextQuestionReplacement = session.questions[nextUnansweredIndex];
+          }
+        } catch (_) {
+          // Safe fallback: retain existing pre-validated question in slot
+        }
+      }
+    }
+
+    session.currentDifficulty = adjustment.toDifficulty;
+    if (session.adaptiveMode) {
+      if (!Array.isArray(session.adaptiveHistory)) {
+        session.adaptiveHistory = [];
+      }
+      session.adaptiveHistory.push({
+        questionId: question.questionId,
+        correct: isCorrect,
+        concept: question.concept || question.skill || question.topic || session.topic || "",
+        difficultyBefore: adjustment.fromDifficulty,
+        difficultyAfter: adjustment.toDifficulty,
+        difficultyChanged: Boolean(adjustment.shouldAdjust),
+        reason: adjustment.reason,
+      });
+    }
+
+    if (typeof session.save === "function") {
+      await session.save();
+    }
+
+    return {
+      sessionId: session.sessionId,
+      questionId: question.questionId,
+      selectedOption: cleanSelected,
+      correct: isCorrect,
+      correctAnswer: question.correctAnswer,
+      concept: question.concept || question.skill || question.topic || session.topic || null,
+      explanation: question.explanation || "No explanation available.",
+      whyIncorrect: isCorrect
+        ? null
+        : (question.optionExplanations?.[cleanSelected] ||
+            `“${cleanSelected}” does not match the answer key. Review the concept explanation below.`),
+      optionExplanations: question.optionExplanations || {},
+      sessionProgress: {
+        answeredCount,
+        correctCount,
+        totalQuestions: session.totalQuestions || questions.length,
+        currentDifficulty: adjustment.toDifficulty,
+      },
+      adaptationUpdate: {
+        difficultyChanged: Boolean(adjustment.shouldAdjust),
+        fromDifficulty: adjustment.fromDifficulty,
+        toDifficulty: adjustment.toDifficulty,
+        reason: adjustment.reason,
+        targetWeakConcepts: adjustment.targetWeakConcepts,
+        nextQuestionReplaced: Boolean(nextQuestionReplacement),
+        nextQuestionIndex: nextUnansweredIndex >= 0 ? nextUnansweredIndex : null,
+        nextQuestion: nextQuestionReplacement
+          ? {
+              questionId: nextQuestionReplacement.questionId,
+              type: nextQuestionReplacement.type,
+              topic: nextQuestionReplacement.topic,
+              difficulty: nextQuestionReplacement.difficulty,
+              question: nextQuestionReplacement.question,
+              options: nextQuestionReplacement.options,
+              concept: nextQuestionReplacement.concept || null,
+              timeLimitSeconds: nextQuestionReplacement.timeLimitSeconds ?? null,
+            }
+          : null,
+      },
+    };
   }
 
 
@@ -943,6 +1184,15 @@ class PracticeService {
       status:
         session.status,
 
+      adaptiveMode:
+        Boolean(session.adaptiveMode),
+
+      currentDifficulty:
+        session.currentDifficulty || session.difficulty,
+
+      weakConceptsTargeted:
+        Array.isArray(session.weakConceptsTargeted) ? session.weakConceptsTargeted : [],
+
       questions:
         session.questions.map(
           (question) => ({
@@ -963,6 +1213,9 @@ class PracticeService {
 
             options:
               question.options,
+
+            concept:
+              question.concept || question.skill || question.topic || null,
 
             codingLanguage:
               question.codingLanguage,

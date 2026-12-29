@@ -298,3 +298,204 @@ test("workspace overview endpoint enforces user-scoped query and mounts behind p
   assert.equal(hasProtect, true);
   assert.ok(adaptiveRoute);
 });
+
+test("curated question bank prioritizes weak concepts and requested difficulty while preventing duplicates", () => {
+  const { getCuratedQuestions } = require("../services/practice/practiceQuestionBank");
+  const picked = getCuratedQuestions({
+    topic: "JavaScript",
+    type: "technical",
+    difficulty: "medium",
+    count: 3,
+    weakAreas: ["closure"],
+  });
+  assert.equal(picked.length, 3);
+  assert.ok(
+    picked.some((q) => q.question.toLowerCase().includes("closure") || q.explanation.toLowerCase().includes("closure")),
+    "Expected weak concept 'closure' question to be prioritized"
+  );
+  // Requesting remaining questions with seenQuestions must avoid returning identical questions
+  const nextBatch = getCuratedQuestions({
+    topic: "JavaScript",
+    type: "technical",
+    difficulty: "medium",
+    count: 3,
+    excludedIds: picked.map((q) => q.questionId),
+    seenQuestions: picked,
+  });
+  for (const q of nextBatch) {
+    assert.ok(!picked.some((p) => p.questionId === q.questionId));
+  }
+});
+
+test("mid-session submitAnswer gives concept feedback, swaps next question when adapted, resists oscillation, and enforces user ownership", async () => {
+  const { PracticeService } = require("../services/practice/practice.service");
+  const { evaluateMidSessionAdjustment } = require("../services/practice/adaptivePractice.service");
+
+  const storedSession = {
+    userId: "owner-user-1",
+    sessionId: "adapt-sess-v2",
+    type: "technical",
+    topic: "JavaScript",
+    difficulty: "medium",
+    currentDifficulty: "medium",
+    adaptiveMode: true,
+    adaptiveHistory: [],
+    answers: [],
+    questions: [
+      { questionId: "q1", type: "technical", topic: "JavaScript", difficulty: "medium", question: "Q1?", options: ["A", "B", "C", "D"], correctAnswer: "A", explanation: "A because...", concept: "Closures", optionExplanations: { B: "B is wrong" } },
+      { questionId: "q2", type: "technical", topic: "JavaScript", difficulty: "medium", question: "Q2?", options: ["A", "B", "C", "D"], correctAnswer: "A", explanation: "A because...", concept: "Promises" },
+      { questionId: "q3", type: "technical", topic: "JavaScript", difficulty: "medium", question: "Q3?", options: ["A", "B", "C", "D"], correctAnswer: "A", explanation: "A because...", concept: "Event Loop" },
+      { questionId: "q4", type: "technical", topic: "JavaScript", difficulty: "medium", question: "Q4?", options: ["A", "B", "C", "D"], correctAnswer: "A", explanation: "A because...", concept: "Scope" },
+      { questionId: "q5", type: "technical", topic: "JavaScript", difficulty: "medium", question: "Q5?", options: ["A", "B", "C", "D"], correctAnswer: "A", explanation: "A because...", concept: "Prototypes" },
+    ],
+    totalQuestions: 5,
+    status: "created",
+    save: async () => {},
+  };
+
+  let generatedCallCount = 0;
+  const mockSvc = new PracticeService({
+    model: {
+      findOne: async ({ userId, sessionId }) =>
+        userId === storedSession.userId && sessionId === storedSession.sessionId ? storedSession : null,
+    },
+    adaptive: {
+      analyze: async () => ({
+        answered: 4,
+        sessions: 2,
+        evidenceSufficient: true,
+        recommendedDifficulty: "medium",
+      }),
+    },
+    questionService: {
+      generate: async ({ difficulty }) => {
+        generatedCallCount += 1;
+        return {
+          questions: [
+            {
+              questionId: `adapted-${difficulty}-${generatedCallCount}`,
+              type: "technical",
+              topic: "JavaScript",
+              difficulty,
+              question: "Hard adapted Event Loop question?",
+              options: ["Microtask first", "Macrotask first", "Timer", "Idle"],
+              correctAnswer: "Microtask first",
+              explanation: "Microtasks drain first.",
+              concept: "Microtask Queue",
+            },
+          ],
+        };
+      },
+    },
+  });
+
+  // 1. User isolation: another user cannot answer this session
+  await assert.rejects(
+    mockSvc.submitAnswer({ userId: "other-user", sessionId: "adapt-sess-v2", questionId: "q1", selectedOption: "A" }),
+    /Practice session was not found/
+  );
+
+  // 2. Invalid option is rejected
+  await assert.rejects(
+    mockSvc.submitAnswer({ userId: "owner-user-1", sessionId: "adapt-sess-v2", questionId: "q1", selectedOption: "Z" }),
+    /Invalid option selected/
+  );
+
+  // 3. Single correct answer gives immediate feedback WITHOUT shifting difficulty
+  const r1 = await mockSvc.submitAnswer({ userId: "owner-user-1", sessionId: "adapt-sess-v2", questionId: "q1", selectedOption: "A" });
+  assert.equal(r1.correct, true);
+  assert.equal(r1.concept, "Closures");
+  assert.equal(r1.adaptationUpdate.difficultyChanged, false);
+  assert.equal(r1.adaptationUpdate.toDifficulty, "medium");
+
+  // 4. Second correct answer still holds steady
+  const r2 = await mockSvc.submitAnswer({ userId: "owner-user-1", sessionId: "adapt-sess-v2", questionId: "q2", selectedOption: "A" });
+  assert.equal(r2.adaptationUpdate.difficultyChanged, false);
+
+  // 5. Third consecutive correct answer with sufficient cumulative history triggers step-up + replaces next question cleanly
+  const r3 = await mockSvc.submitAnswer({ userId: "owner-user-1", sessionId: "adapt-sess-v2", questionId: "q3", selectedOption: "A" });
+  assert.equal(r3.adaptationUpdate.difficultyChanged, true);
+  assert.equal(r3.adaptationUpdate.fromDifficulty, "medium");
+  assert.equal(r3.adaptationUpdate.toDifficulty, "hard");
+  assert.equal(r3.adaptationUpdate.nextQuestionReplaced, true);
+  assert.equal(r3.adaptationUpdate.nextQuestion.questionId, "adapted-hard-1");
+  assert.equal(r3.adaptationUpdate.nextQuestion.correctAnswer, undefined);
+  assert.equal(storedSession.questions[3].questionId, "adapted-hard-1");
+
+  // 6. Subsequent miss does NOT oscillate difficulty back down within the same session
+  const r4 = await mockSvc.submitAnswer({ userId: "owner-user-1", sessionId: "adapt-sess-v2", questionId: "adapted-hard-1", selectedOption: "Timer" });
+  assert.equal(r4.correct, false);
+  assert.equal(r4.adaptationUpdate.difficultyChanged, false);
+  assert.equal(r4.adaptationUpdate.toDifficulty, "hard");
+
+  // 7. POST /session/:sessionId/answer is protected by authMiddleware.protect
+  const practiceRouter = require("../routes/practiceRoutes");
+  const answerRoute = (practiceRouter.stack || []).find(
+    (layer) => layer.route && layer.route.path === "/session/:sessionId/answer" && layer.route.methods.post
+  );
+  assert.ok(answerRoute);
+
+  // 8. Pure unit check for reinforcement step-down on repeated misses
+  const down = evaluateMidSessionAdjustment({
+    historicalAdaptation: { answered: 5, sessions: 2 },
+    currentDifficulty: "hard",
+    session: {
+      topic: "SQL",
+      questions: [
+        { questionId: "a", difficulty: "hard", concept: "Joins" },
+        { questionId: "b", difficulty: "hard", concept: "Joins" },
+        { questionId: "c", difficulty: "hard", concept: "Indexes" },
+      ],
+      answers: [
+        { questionId: "a", correct: false },
+        { questionId: "b", correct: false },
+        { questionId: "c", correct: false },
+      ],
+    },
+  });
+  assert.equal(down.shouldAdjust, true);
+  assert.equal(down.fromDifficulty, "hard");
+  assert.equal(down.toDifficulty, "medium");
+  assert.equal(down.targetWeakConcepts[0], "Joins");
+});
+
+test("curated questions carry granular sub-concepts and trend calculates across 2-3 completed sessions cleanly", async () => {
+  const { getCuratedQuestions, deriveQuestionConcept } = require("../services/practice/practiceQuestionBank");
+  const { PracticePerformanceService } = require("../services/practice/practicePerformance.service");
+
+  const sqlQuestions = getCuratedQuestions({
+    topic: "SQL",
+    type: "technical",
+    difficulty: "medium",
+    count: 4,
+  });
+  assert.equal(sqlQuestions.length, 4);
+  for (const q of sqlQuestions) {
+    assert.ok(q.concept && q.concept !== "SQL", `Expected granular sub-concept on ${q.questionId}, got '${q.concept}'`);
+  }
+  assert.equal(
+    deriveQuestionConcept({ question: "What is the difference between WHERE and HAVING?", explanation: "" }, "SQL"),
+    "WHERE vs HAVING"
+  );
+
+  // 3 sessions newest-first: 0%, 33%, 33% -> declining (-33)
+  const perfSvc = new PracticePerformanceService({
+    model: {
+      find: () => ({
+        sort: () => ({
+          limit: () => ({
+            lean: async () => [
+              { sessionId: "s3", type: "technical", topic: "SQL", score: 0, accuracy: 0, totalQuestions: 3, attemptedQuestions: 3, correctAnswers: 0, questions: [], answers: [] },
+              { sessionId: "s2", type: "technical", topic: "SQL", score: 33, accuracy: 33, totalQuestions: 3, attemptedQuestions: 3, correctAnswers: 1, questions: [], answers: [] },
+              { sessionId: "s1", type: "technical", topic: "SQL", score: 33, accuracy: 33, totalQuestions: 3, attemptedQuestions: 3, correctAnswers: 1, questions: [], answers: [] },
+            ],
+          }),
+        }),
+      }),
+    },
+  });
+  const analysis = await perfSvc.analyze("trend-user-1");
+  assert.equal(analysis.trend.available, true);
+  assert.equal(analysis.trend.direction, "declining");
+  assert.equal(analysis.trend.difference, -33);
+});

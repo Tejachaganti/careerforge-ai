@@ -1,5 +1,13 @@
 import { useState, useMemo, useEffect, useRef } from "react"
+import { createPortal } from "react-dom"
 import { useNavigate, useSearchParams } from "react-router-dom"
+
+function renderModalPortal(node) {
+  if (typeof document !== "undefined" && document.body) {
+    return createPortal(node, document.body)
+  }
+  return node
+}
 import { useCareerAgent } from "../hooks/useCareerAgent"
 import practiceService from "../services/practice.service"
 import PageHeader from "../components/ui/PageHeader"
@@ -66,8 +74,72 @@ function buildClientAdaptiveFallback({ historyList = [], performanceData = null,
     }))
     .filter((item) => Boolean(item.skill));
 
+  const confidence = topicAnswered >= 10 && topicSessions.length >= 2
+    ? "verified"
+    : evidenceSufficient
+    ? "developing"
+    : "insufficient";
+
+  const timeline = [...completed]
+    .slice(0, 8)
+    .reverse()
+    .map((item, idx) => ({
+      index: idx + 1,
+      sessionId: item.sessionId,
+      topic: item.topic || focusTopic,
+      type: item.type || focusType,
+      difficulty: item.difficulty || "medium",
+      score: item.score ?? null,
+      accuracy: item.accuracy ?? item.score ?? null,
+      completedAt: item.completedAt || item.createdAt || null,
+    }));
+
+  const learningProgress = {
+    available: timeline.length >= 2,
+    sessionsCount: sessionsCount,
+    timeline,
+    delta: performanceData?.trend?.available && typeof performanceData.trend.difference === "number"
+      ? performanceData.trend.difference
+      : null,
+    direction: performanceData?.trend?.direction || "unknown",
+    headline: sessionsCount === 0
+      ? "Complete your first session to start tracking progress across attempts."
+      : timeline.length < 2
+      ? "One completed session recorded. Complete a second session to measure cross-session progress."
+      : performanceData?.trend?.direction === "improving"
+      ? `Accuracy improved by +${performanceData.trend.difference || 0}% across recent sessions.`
+      : "Tracking performance trajectory across completed sessions.",
+  };
+
+  const whyThisPractice = {
+    topicReason: sessionsCount === 0
+      ? `Selected ${focusTopic} as your starting baseline focus.`
+      : `Focused on ${focusTopic} based on your active practice priorities.`,
+    difficultyReason: evidenceSufficient
+      ? `Continue ${focusTopic} practice at ${baseDifficulty} difficulty.`
+      : "Complete at least 5 answered questions across 2 sessions in this topic before difficulty adapts automatically.",
+    weakConcepts: [],
+    evidenceSummary: `${topicAnswered}/5 answers · ${topicSessions.length}/2 sessions`,
+  };
+
+  const coachSummary = {
+    headline: sessionsCount === 0
+      ? `Let's establish your ${focusTopic} baseline.`
+      : evidenceSufficient
+      ? `Ready for adaptive ${focusTopic} practice at ${baseDifficulty} difficulty.`
+      : `Building verified evidence in ${focusTopic} (${topicAnswered}/5 answers).`,
+    message: sessionsCount === 0
+      ? "I don't fabricate scores or mastery without completed attempts. Take a short baseline session so I can identify concept gaps and tailor difficulty."
+      : `Based on ${sessionsCount} completed session(s)${overallAccuracy != null ? ` (${overallAccuracy}% accuracy)` : ""}, continue practicing ${focusTopic} while calibrating reliable adaptation evidence.`,
+    actionLabel: topicSessions.length === 0 ? `Start ${focusTopic} Baseline` : `Continue Adaptive ${focusTopic}`,
+    confidence,
+    whyThisPractice,
+  };
+
   return {
     available: sessionsCount > 0,
+    coachSummary,
+    learningProgress,
     overview: {
       hasHistory: sessionsCount > 0,
       sessions: sessionsCount,
@@ -88,14 +160,12 @@ function buildClientAdaptiveFallback({ historyList = [], performanceData = null,
         recommendedDifficulty: baseDifficulty,
         decision: evidenceSufficient ? "maintain" : "insufficient_evidence",
         evidenceSufficient,
-        reason: evidenceSufficient
-          ? `Performance calibrated across ${topicSessions.length} sessions at ${baseDifficulty} difficulty.`
-          : "Complete at least 5 answered questions across 2 sessions in this topic before changing difficulty.",
+        reason: whyThisPractice.difficultyReason,
       },
     },
     skillIntelligence: {
-      strongSkills: (performanceData?.strengths || []).map((s) => ({ skill: s.area, type: s.type || "technical", score: s.score, accuracy: s.accuracy, questions: 0, answered: 0, evidenceSource: "Practice History" })),
-      improvingSkills: improvingSkills.length ? improvingSkills : (performanceData?.weakAreas || []).map((w) => ({ skill: w.area, type: w.type || "technical", score: w.score, accuracy: w.accuracy, questions: 0, answered: 0, evidenceSource: "Practice History" })),
+      strongSkills: (performanceData?.strengths || []).map((s) => ({ skill: s.area, type: s.type || "technical", score: s.score, accuracy: s.accuracy, questions: 0, answered: 0, evidenceSource: "Practice History", confidence: "verified" })),
+      improvingSkills: improvingSkills.length ? improvingSkills : (performanceData?.weakAreas || []).map((w) => ({ skill: w.area, type: w.type || "technical", score: w.score, accuracy: w.accuracy, questions: 0, answered: 0, evidenceSource: "Practice History", confidence: "insufficient" })),
       weakConcepts: [],
       practicedTopics: [],
     },
@@ -104,6 +174,7 @@ function buildClientAdaptiveFallback({ historyList = [], performanceData = null,
       type: focusType,
       recommendedDifficulty: baseDifficulty,
       decision: evidenceSufficient ? "maintain" : "insufficient_evidence",
+      confidence,
       evidenceSufficient,
       insufficientHistory: !evidenceSufficient,
       evidenceProgress: {
@@ -112,9 +183,8 @@ function buildClientAdaptiveFallback({ historyList = [], performanceData = null,
         sessions: topicSessions.length,
         requiredSessions: 2,
       },
-      reason: evidenceSufficient
-        ? `Continue ${focusTopic} practice at ${baseDifficulty} difficulty.`
-        : "Complete at least 5 answered questions across 2 sessions in this topic before difficulty adapts automatically.",
+      reason: whyThisPractice.difficultyReason,
+      whyThisPractice,
       previousPerformance: topicSessions.length > 0
         ? {
             available: true,
@@ -181,6 +251,8 @@ export function PracticeCenterPage() {
   const [sessionTitle, setSessionTitle] = useState("Practice Session")
   const [currentQIndex, setCurrentQIndex] = useState(0)
   const [answersByQuestion, setAnswersByQuestion] = useState({}) // { [qId]: selectedOption }
+  const [liveFeedbackByQuestion, setLiveFeedbackByQuestion] = useState({}) // { [qId]: answer feedback & adaptationUpdate }
+  const [checkingAnswer, setCheckingAnswer] = useState(false)
   const questionStartTimesRef = useRef({})
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [sessionResult, setSessionResult] = useState(null)
@@ -294,12 +366,14 @@ export function PracticeCenterPage() {
     count = 10,
     timeLimitMinutes = 0,
     title = null,
+    adaptiveMode,
   }) => {
     try {
       setIsSubmitting(true)
       setPageError(null)
       setSessionResult(null)
       setAnswersByQuestion({})
+      setLiveFeedbackByQuestion({})
       setCurrentQIndex(0)
       setSubmitConfirmOpen(false)
 
@@ -312,6 +386,7 @@ export function PracticeCenterPage() {
         difficulty,
         count,
         careerGoal: targetRole,
+        adaptiveMode: adaptiveMode !== undefined ? adaptiveMode : difficulty === "adaptive",
       })
 
       if (result?.sessionId && Array.isArray(result.questions) && result.questions.length > 0) {
@@ -376,11 +451,58 @@ export function PracticeCenterPage() {
   const currentSelectedOption = answersByQuestion[currentQId] || null
 
   const handleSelectOption = (optionText) => {
-    if (!currentQId || sessionResult) return
+    if (!currentQId || sessionResult || liveFeedbackByQuestion[currentQId]) return
     setAnswersByQuestion((prev) => ({
       ...prev,
       [currentQId]: optionText,
     }))
+  }
+
+  const handleCheckCurrentAnswer = async () => {
+    if (!activeSession?.sessionId || !currentQId || !currentSelectedOption || checkingAnswer) return
+    if (typeof practiceService.submitAnswer !== "function") return
+    try {
+      setCheckingAnswer(true)
+      const startTime = questionStartTimesRef.current[currentQId] || Date.now()
+      const timeTakenSeconds = Math.max(1, Math.round((Date.now() - startTime) / 1000))
+      const feedback = await practiceService.submitAnswer({
+        sessionId: activeSession.sessionId,
+        questionId: currentQId,
+        selectedOption: currentSelectedOption,
+        timeTakenSeconds,
+      })
+      if (feedback) {
+        setLiveFeedbackByQuestion((prev) => ({
+          ...prev,
+          [currentQId]: feedback,
+        }))
+        if (
+          feedback.adaptationUpdate?.nextQuestionReplaced &&
+          feedback.adaptationUpdate?.nextQuestion &&
+          typeof feedback.adaptationUpdate.nextQuestionIndex === "number"
+        ) {
+          const swapIdx = feedback.adaptationUpdate.nextQuestionIndex
+          const replacement = feedback.adaptationUpdate.nextQuestion
+          setActiveSession((prev) => {
+            if (!prev?.questions) return prev
+            const updatedQuestions = [...prev.questions]
+            updatedQuestions[swapIdx] = replacement
+            return {
+              ...prev,
+              difficulty: feedback.adaptationUpdate.toDifficulty || prev.difficulty,
+              currentDifficulty: feedback.adaptationUpdate.toDifficulty || prev.currentDifficulty,
+              questions: updatedQuestions,
+            }
+          })
+        } else if (feedback.adaptationUpdate?.toDifficulty) {
+          setActiveSession((prev) => (prev ? { ...prev, currentDifficulty: feedback.adaptationUpdate.toDifficulty } : prev))
+        }
+      }
+    } catch (err) {
+      setPageError(err?.response?.data?.message || err.message || "Could not evaluate answer.")
+    } finally {
+      setCheckingAnswer(false)
+    }
   }
 
   const handleJumpToQuestion = (index) => {
@@ -473,6 +595,7 @@ export function PracticeCenterPage() {
     setActiveSession(null)
     setSessionResult(null)
     setAnswersByQuestion({})
+    setLiveFeedbackByQuestion({})
     setCurrentQIndex(0)
     setTimeRemainingSeconds(null)
     setSubmitConfirmOpen(false)
@@ -558,6 +681,13 @@ export function PracticeCenterPage() {
           requiredSessions: ad.requiredSessions || 2,
         },
         reason: ad.reason,
+        whyThisPractice: {
+          topicReason: `Selected ${practicedMatch.skill} based on your ${practicedMatch.accuracy ?? "measured"}% accuracy across ${practicedMatch.answered} answered questions.`,
+          difficultyReason: ad.reason,
+          weakConcepts: (effectiveAdaptive?.skillIntelligence?.weakConcepts || [])
+            .filter((wc) => String(wc.topic || "").toLowerCase() === selectedLower)
+            .map((wc) => wc.concept),
+        },
         previousPerformance: {
           available: true,
           score: practicedMatch.score,
@@ -580,6 +710,11 @@ export function PracticeCenterPage() {
       insufficientHistory: true,
       evidenceProgress: { answered: 0, requiredAnswers: 5, sessions: 0, requiredSessions: 2 },
       reason: `No completed practice history exists for ${adaptiveTopic} yet. Complete at least 5 answered questions across 2 sessions before difficulty adapts.`,
+      whyThisPractice: {
+        topicReason: `No completed attempts in ${adaptiveTopic} yet — establishing a clean baseline for ${targetRole}.`,
+        difficultyReason: "Holding medium baseline until at least 5 answered questions across 2 sessions are completed.",
+        weakConcepts: [],
+      },
       previousPerformance: { available: false, score: null, accuracy: null, questions: 0, answered: 0, sessions: 0 },
       learningObjective: `Establish a verified ${adaptiveTopic} baseline across ${targetRole} concepts.`,
     }
@@ -608,6 +743,7 @@ export function PracticeCenterPage() {
       difficulty: adaptiveDifficulty,
       count: adaptiveCount,
       timeLimitMinutes: adaptiveTimeLimit,
+      adaptiveMode: true,
       title: `Adaptive ${adaptiveTopic} Practice`,
     })
   }
@@ -666,6 +802,8 @@ export function PracticeCenterPage() {
       {/* ============================================================ */}
       <AdaptiveOverviewHero
         loading={dashboardLoading}
+        coachSummary={effectiveAdaptive?.coachSummary}
+        learningProgress={effectiveAdaptive?.learningProgress}
         overview={effectiveAdaptive?.overview}
         nextRecommendation={selectedTopicRecommendation}
         targetRole={targetRole}
@@ -675,6 +813,8 @@ export function PracticeCenterPage() {
         avgScore={averageScoreValue}
         avgAccuracy={overallAccuracyValue}
         skillIntelligence={effectiveAdaptive?.skillIntelligence}
+        isSubmitting={isSubmitting}
+        onStartAdaptiveSession={handleStartAdaptiveSession}
       />
 
       {/* ============================================================ */}
@@ -713,6 +853,7 @@ export function PracticeCenterPage() {
                 difficulty: recDiff || "adaptive",
                 count: 10,
                 timeLimitMinutes: 0,
+                adaptiveMode: true,
                 title: `${skillName} Focused Practice`,
               })
             }}
@@ -1100,8 +1241,8 @@ export function PracticeCenterPage() {
       {/* ============================================================ */}
       {/* 8. CUSTOM TEST BUILDER MODAL                                 */}
       {/* ============================================================ */}
-      {showCustomBuilder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+      {showCustomBuilder && renderModalPortal(
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs cf-modal-portal">
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -1278,8 +1419,8 @@ export function PracticeCenterPage() {
       {/* ============================================================ */}
       {/* 9. SUBMIT CONFIRMATION MODAL                                 */}
       {/* ============================================================ */}
-      {submitConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+      {submitConfirmOpen && renderModalPortal(
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs cf-modal-portal">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600 text-xl">
@@ -1323,8 +1464,8 @@ export function PracticeCenterPage() {
       {/* ============================================================ */}
       {/* 10. HISTORICAL TEST REVIEW MODAL                             */}
       {/* ============================================================ */}
-      {historicalReviewSession && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+      {historicalReviewSession && renderModalPortal(
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs cf-modal-portal">
           <div className="w-full max-w-3xl rounded-2xl bg-white p-6 md:p-8 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="space-y-0.5">
@@ -1436,8 +1577,8 @@ export function PracticeCenterPage() {
       {/* ============================================================ */}
       {/* 11. ACTIVE TEST / RESULT WORKSPACE MODAL                     */}
       {/* ============================================================ */}
-      {activeSession && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 md:p-4 backdrop-blur-xs">
+      {activeSession && renderModalPortal(
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 p-3 md:p-4 backdrop-blur-xs cf-modal-portal">
           <div className="w-full max-w-3xl rounded-2xl bg-white p-5 md:p-7 shadow-2xl space-y-6 max-h-[92vh] overflow-y-auto">
             {sessionResult ? (
               // ============================================================
@@ -1839,73 +1980,155 @@ export function PracticeCenterPage() {
                 </div>
 
                 {/* Question Prompt & Option Cards */}
-                {currentQ && (
-                  <div className="space-y-4 pt-1">
-                    <h4 className="text-sm md:text-base font-bold text-slate-900 leading-snug">
-                      {currentQ.question}
-                    </h4>
+                {currentQ && (() => {
+                  const liveFeedback = liveFeedbackByQuestion[currentQId] || null
+                  return (
+                    <div className="space-y-4 pt-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone="indigo" size="xs">
+                          Difficulty: {currentQ.difficulty || activeSession.currentDifficulty || activeSession.difficulty || "medium"}
+                        </Badge>
+                        {currentQ.concept && (
+                          <Badge tone="slate" size="xs">
+                            Concept: {currentQ.concept}
+                          </Badge>
+                        )}
+                      </div>
 
-                    {/* Radio Option Choices (Strictly hidden answers) */}
-                    <div className="space-y-2.5">
-                      {currentQ.options?.map((opt, oIdx) => {
-                        const isChosen = currentSelectedOption === opt
-                        const optionLetter = String.fromCharCode(65 + oIdx)
+                      <h4 className="text-sm md:text-base font-bold text-slate-900 leading-snug">
+                        {currentQ.question}
+                      </h4>
 
-                        return (
-                          <div
-                            key={oIdx}
-                            onClick={() => handleSelectOption(opt)}
-                            className={`flex items-center gap-3 rounded-xl p-3.5 border transition cursor-pointer text-xs md:text-sm font-medium ${
-                              isChosen
-                                ? "border-indigo-600 bg-indigo-50/70 text-indigo-950 ring-2 ring-indigo-500/20 shadow-xs"
-                                : "border-slate-200/90 hover:border-slate-300 hover:bg-slate-50 text-slate-700"
-                            }`}
-                          >
-                            <span
-                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg font-bold text-xs ${
-                                isChosen
-                                  ? "bg-indigo-600 text-white"
-                                  : "bg-slate-100 text-slate-500"
+                      {/* Radio Option Choices (Strictly hidden answers until checked or submitted) */}
+                      <div className="space-y-2.5">
+                        {currentQ.options?.map((opt, oIdx) => {
+                          const isChosen = currentSelectedOption === opt
+                          const optionLetter = String.fromCharCode(65 + oIdx)
+                          const isCheckedCorrect = liveFeedback && String(liveFeedback.correctAnswer || "") === String(opt)
+                          const isCheckedWrong = liveFeedback && isChosen && !liveFeedback.correct
+
+                          return (
+                            <div
+                              key={oIdx}
+                              onClick={() => handleSelectOption(opt)}
+                              className={`flex items-center gap-3 rounded-xl p-3.5 border transition text-xs md:text-sm font-medium ${
+                                liveFeedback ? "cursor-default" : "cursor-pointer"
+                              } ${
+                                isCheckedCorrect
+                                  ? "border-emerald-500 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-500/30"
+                                  : isCheckedWrong
+                                  ? "border-rose-500 bg-rose-50 text-rose-950 ring-1 ring-rose-500/30"
+                                  : isChosen
+                                  ? "border-indigo-600 bg-indigo-50/70 text-indigo-950 ring-2 ring-indigo-500/20 shadow-xs"
+                                  : "border-slate-200/90 hover:border-slate-300 hover:bg-slate-50 text-slate-700"
                               }`}
                             >
-                              {optionLetter}
+                              <span
+                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg font-bold text-xs ${
+                                  isCheckedCorrect
+                                    ? "bg-emerald-600 text-white"
+                                    : isCheckedWrong
+                                    ? "bg-rose-600 text-white"
+                                    : isChosen
+                                    ? "bg-indigo-600 text-white"
+                                    : "bg-slate-100 text-slate-500"
+                                }`}
+                              >
+                                {optionLetter}
+                              </span>
+                              <span className="leading-relaxed">{opt}</span>
+                            </div>
+                          )
+                        })}
+                      </div>
+
+                      {/* Coach Immediate Concept Feedback & Next-Step Behavior */}
+                      {liveFeedback && (
+                        <div
+                          aria-live="polite"
+                          className={`rounded-xl border p-4 text-xs space-y-2.5 ${
+                            liveFeedback.correct
+                              ? "border-emerald-500/40 bg-emerald-950/60 text-emerald-100"
+                              : "border-rose-500/40 bg-rose-950/60 text-rose-100"
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-black uppercase tracking-wider text-[11px]">
+                              {liveFeedback.correct ? "Correct ✓ Concept Verified" : "Not Quite ✗ — Review Concept"}
                             </span>
-                            <span className="leading-relaxed">{opt}</span>
+                            {liveFeedback.concept && (
+                              <Badge tone={liveFeedback.correct ? "emerald" : "rose"} size="xs">
+                                {liveFeedback.concept}
+                              </Badge>
+                            )}
                           </div>
-                        )
-                      })}
+
+                          {!liveFeedback.correct && liveFeedback.whyIncorrect && (
+                            <p className="text-rose-200 leading-relaxed">
+                              <strong>Why this missed:</strong> {liveFeedback.whyIncorrect}
+                            </p>
+                          )}
+
+                          <p className="text-slate-100 leading-relaxed">
+                            <strong>Explanation:</strong> {liveFeedback.explanation}
+                          </p>
+
+                          {liveFeedback.adaptationUpdate?.reason && (
+                            <div className="rounded-lg bg-slate-950/85 border border-slate-700/80 p-3 text-[11px] text-slate-200">
+                              <strong className="text-violet-300 uppercase tracking-wider text-[10px] block mb-0.5">
+                                Adaptive Coach Next Step:
+                              </strong>
+                              <span>{liveFeedback.adaptationUpdate.reason}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                )}
+                  )
+                })()}
 
                 {/* Footer Navigation & Submit */}
-                <div className="flex items-center justify-between pt-4 border-t border-slate-100">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-100">
                   <div className="flex items-center gap-2">
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={handleCloseActiveTest}
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || checkingAnswer}
                     >
                       Exit Test
                     </Button>
                     <Button
                       variant="secondary"
                       size="sm"
-                      disabled={currentQIndex === 0 || isSubmitting}
+                      disabled={currentQIndex === 0 || isSubmitting || checkingAnswer}
                       onClick={handlePrevQuestion}
                     >
                       <FiChevronLeft className="mr-1" /> Previous
                     </Button>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeSession.adaptiveMode &&
+                      currentSelectedOption &&
+                      !liveFeedbackByQuestion[currentQId] &&
+                      typeof practiceService.submitAnswer === "function" && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={handleCheckCurrentAnswer}
+                          disabled={checkingAnswer || isSubmitting}
+                        >
+                          {checkingAnswer ? "Checking…" : "Check Answer & Feedback"}
+                        </Button>
+                      )}
+
                     {currentQIndex + 1 < (activeSession.questions?.length || 0) && (
                       <Button
                         variant="secondary"
                         size="sm"
                         onClick={handleNextQuestion}
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || checkingAnswer}
                       >
                         Next <FiChevronRight className="ml-1" />
                       </Button>
@@ -1915,7 +2138,7 @@ export function PracticeCenterPage() {
                       variant="primary"
                       size="sm"
                       onClick={handlePromptSubmit}
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || checkingAnswer}
                     >
                       {isSubmitting ? "Evaluating…" : "Submit Test"} <FiCheck className="ml-1" />
                     </Button>

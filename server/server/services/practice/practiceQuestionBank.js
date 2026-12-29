@@ -239,7 +239,7 @@ const QUESTION_BANK = {
         "It defaults to null unless explicitly bound with .call() or .apply()"
       ],
       correctAnswer: "It is inherited lexically from the enclosing execution context at the time the function is defined",
-      explanation: "Arrow functions do not have their own 'this' binding; they resolve 'this' lexically like any other variable from the enclosing lexical scope.",
+      explanation: "In JavaScript, arrow functions do not have their own 'this' binding; they resolve 'this' lexically like any other variable from the enclosing lexical scope.",
       difficulty: "medium",
       category: "technical",
     },
@@ -2465,6 +2465,73 @@ function generateDynamicProfitAndLoss(difficulty = "medium") {
 /**
  * Curated Question Retriever supporting configurable lengths (5, 10, 15, 20) with robust uniqueness.
  */
+const CONCEPT_MATCHERS = [
+  { pattern: /\b(where\b.*\bhaving|having\b.*\bwhere)\b/i, concept: "WHERE vs HAVING" },
+  { pattern: /\b(inner join|left join|right join|full outer join|cross join|self join|joins?)\b/i, concept: "SQL JOINs" },
+  { pattern: /\b(1nf|2nf|3nf|bcnf|normal form|normalization|transitive dependenc)\b/i, concept: "Normalization" },
+  { pattern: /\b(window function|over\s*\(|partition by|rank\(\)|dense_rank|row_number)\b/i, concept: "Window Functions" },
+  { pattern: /\b(index|indexes|b-tree|clustered|query plan|explain)\b/i, concept: "Indexing & Query Tuning" },
+  { pattern: /\b(acid|transaction|rollback|commit|isolation|deadlock)\b/i, concept: "Transactions & ACID" },
+  { pattern: /\b(cte|with clause|subquer)\b/i, concept: "CTEs & Subqueries" },
+  { pattern: /\b(group by|count\(|sum\(|avg\(|aggregate)\b/i, concept: "Aggregations & GROUP BY" },
+  { pattern: /\b(primary key|foreign key|unique constraint|referential integrity|check constraint)\b/i, concept: "Keys & Constraints" },
+  { pattern: /\b(truncate|delete|drop|ddl|dml)\b/i, concept: "DDL vs DML Commands" },
+  { pattern: /\b(select|order by|distinct|limit)\b/i, concept: "Query Filtering & Clauses" },
+  { pattern: /\b(closure|lexical scope|lexical environment)\b/i, concept: "Closures & Lexical Scope" },
+  { pattern: /\b(promise|async\/await|rejected|microtask|macrotask|event loop)\b/i, concept: "Async & Event Loop" },
+  { pattern: /\b(temporal dead zone|tdz|hoisting|let|const|var)\b/i, concept: "Hoisting & Scoping" },
+  { pattern: /\b(prototype|__proto__|inheritance)\b/i, concept: "Prototypes & Inheritance" },
+  { pattern: /\b(array|map\(|reduce\(|filter\(|slice|splice)\b/i, concept: "Array Methods" },
+  { pattern: /\b(freeze|seal|structuredclone|==|===|typeof|null|undefined)\b/i, concept: "Types, Equality & Objects" },
+  { pattern: /\b(this binding|arrow function|call\(|apply\(|bind\()\b/i, concept: "this Binding & Functions" },
+  { pattern: /\b(event delegation|bubbling|dom)\b/i, concept: "DOM & Events" },
+  { pattern: /\b(useeffect|cleanup|hook|usestate|usememo|usecallback|re-render)\b/i, concept: "React Hooks & Lifecycle" },
+  { pattern: /\b(key prop|reconciliation|virtual dom)\b/i, concept: "Reconciliation & Keys" },
+  { pattern: /\b(decorator|generator|yield|comprehension|gil|tuple|dictionary)\b/i, concept: "Python Core & Data Model" },
+];
+
+function deriveQuestionConcept(question, fallbackTopic = "General") {
+  if (
+    question?.concept &&
+    String(question.concept).trim() &&
+    String(question.concept).trim().toLowerCase() !== String(fallbackTopic || "").trim().toLowerCase()
+  ) {
+    return String(question.concept).trim();
+  }
+  const text = `${question?.question || ""} ${question?.explanation || ""}`;
+  for (const entry of CONCEPT_MATCHERS) {
+    if (entry.pattern.test(text)) {
+      return entry.concept;
+    }
+  }
+  return `${fallbackTopic || "Core"} Fundamentals`;
+}
+
+function scoreCuratedCandidate(q, { difficulty = "medium", weakTerms = [] } = {}) {
+  const diffOrder = { easy: 0, medium: 1, hard: 2 };
+  let score = 0;
+
+  // Prefer questions matching requested difficulty
+  const targetRank = diffOrder[String(difficulty || "medium").toLowerCase()] ?? 1;
+  const qRank = diffOrder[String(q?.difficulty || "medium").toLowerCase()] ?? 1;
+  const diffDelta = Math.abs(targetRank - qRank);
+  if (diffDelta === 0) score += 6;
+  else if (diffDelta === 1) score += 2;
+
+  // Prefer questions targeting user's verified weak concepts / weak areas
+  if (weakTerms.length > 0) {
+    const searchable = `${q?.concept || ""} ${q?.skill || ""} ${q?.question || ""} ${q?.explanation || ""}`.toLowerCase();
+    for (const term of weakTerms) {
+      if (term.length >= 2 && searchable.includes(term)) {
+        score += 8;
+        break;
+      }
+    }
+  }
+
+  return score;
+}
+
 function getCuratedQuestions({
   topic = "General",
   type = "technical",
@@ -2473,12 +2540,20 @@ function getCuratedQuestions({
   excludedIds = [],
   excludedFingerprints = new Set(),
   seenQuestions = [],
+  weakAreas = [],
 } = {}) {
   const normalizedKey = normalizeTopicKey(topic);
   const excludedSet = new Set(excludedIds.map(String));
   const excludedFpSet = excludedFingerprints instanceof Set
     ? excludedFingerprints
     : new Set(Array.isArray(excludedFingerprints) ? excludedFingerprints : []);
+  const weakTerms = Array.from(
+    new Set(
+      (Array.isArray(weakAreas) ? weakAreas : [])
+        .map((w) => String(typeof w === "string" ? w : w?.concept || w?.area || w?.topic || "").trim().toLowerCase())
+        .filter((w) => w.length >= 2)
+    )
+  );
 
   let pool = QUESTION_BANK[normalizedKey];
 
@@ -2508,12 +2583,21 @@ function getCuratedQuestions({
     unattempted.push(q);
   }
 
+  // Rank unattempted candidates by weak-concept relevance and difficulty fit
+  unattempted.sort(
+    (a, b) =>
+      scoreCuratedCandidate(b, { difficulty, weakTerms }) -
+      scoreCuratedCandidate(a, { difficulty, weakTerms })
+  );
+
   const selected = [];
   for (const q of unattempted) {
     if (selected.length >= count) break;
     if (!isSemanticDuplicate(q, selected, { threshold: 0.70 }).isDuplicate) {
+      const resolvedConcept = deriveQuestionConcept(q, topic || q.topic || "General");
       selected.push({
         ...q,
+        concept: resolvedConcept,
         type: q.category || type,
         topic: topic || q.topic || "General",
       });
@@ -2571,9 +2655,11 @@ function getCuratedQuestions({
         ? `${base.questionId}_cycle_${Date.now()}_${selected.length + 1}`
         : base.questionId;
 
+      const resolvedConcept = deriveQuestionConcept(base, topic || "General");
       selected.push({
         ...base,
         questionId: qId,
+        concept: resolvedConcept,
         type: base.category || type,
         topic: topic || "General",
       });
@@ -2587,6 +2673,7 @@ module.exports = {
   QUESTION_BANK,
   TOPIC_ALIASES,
   normalizeTopicKey,
+  deriveQuestionConcept,
   getCuratedQuestions,
   generateDynamicNumberSeries,
   generateDynamicPercentages,

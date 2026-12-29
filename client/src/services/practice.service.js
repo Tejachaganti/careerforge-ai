@@ -4,14 +4,38 @@ const practiceService = {
   /**
    * Generate questions and create a practice session.
    */
-  async createSession({ type = "technical", topic = "General", difficulty = "medium", count = 10, careerGoal = "", skills = [] }) {
-    const response = await api.post("/practice/session", {
+  async createSession({
+    type = "technical",
+    topic = "General",
+    difficulty = "medium",
+    count = 10,
+    careerGoal = "",
+    skills = [],
+    adaptiveMode,
+  }) {
+    const payload = {
       type,
       topic,
       difficulty,
       count,
       careerGoal,
       skills,
+    };
+    if (adaptiveMode !== undefined) {
+      payload.adaptiveMode = Boolean(adaptiveMode);
+    }
+    const response = await api.post("/practice/session", payload);
+    return response.data;
+  },
+
+  /**
+   * Evaluate a single answer during an active adaptive session and retrieve next-question adjustment.
+   */
+  async submitAnswer({ sessionId, questionId, selectedOption, timeTakenSeconds = null }) {
+    const response = await api.post(`/practice/session/${sessionId}/answer`, {
+      questionId,
+      selectedOption,
+      timeTakenSeconds,
     });
     return response.data;
   },

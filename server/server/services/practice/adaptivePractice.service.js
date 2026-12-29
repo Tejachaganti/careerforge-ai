@@ -11,6 +11,137 @@ const VALID_PRACTICE_TYPES = new Set([
 const ADAPTIVE_MIN_ANSWERS = 5;
 const ADAPTIVE_MIN_SESSIONS = 2;
 
+function computeEvidenceConfidence(answered = 0, sessions = 0) {
+  if (answered >= 10 && sessions >= 2) return "verified";
+  if (answered >= ADAPTIVE_MIN_ANSWERS && sessions >= ADAPTIVE_MIN_SESSIONS) return "developing";
+  return "insufficient";
+}
+
+function evaluateMidSessionAdjustment({
+  historicalAdaptation = null,
+  session = null,
+  currentDifficulty = "medium",
+} = {}) {
+  const safeDifficulty = DIFFICULTIES.includes(currentDifficulty)
+    ? currentDifficulty
+    : (DIFFICULTIES.includes(session?.currentDifficulty) ? session.currentDifficulty : (session?.difficulty || "medium"));
+  const alreadyAdjusted = Boolean(
+    Array.isArray(session?.adaptiveHistory) &&
+    session.adaptiveHistory.some((entry) => Boolean(entry?.difficultyChanged))
+  );
+
+  const answers = Array.isArray(session?.answers) ? session.answers : [];
+  const questionMap = new Map(
+    (session?.questions || []).map((q) => [String(q.questionId), q])
+  );
+
+  const answeredEntries = answers
+    .filter((a) => a && (a.selectedOption || a.answer || typeof a.correct === "boolean"))
+    .map((a) => {
+      const q = questionMap.get(String(a.questionId));
+      return {
+        questionId: String(a.questionId),
+        correct: Boolean(a.correct),
+        difficulty: DIFFICULTIES.includes(q?.difficulty) ? q.difficulty : safeDifficulty,
+        concept: q?.concept || q?.skill || q?.topic || session?.topic || "Core concepts",
+      };
+    });
+
+  const missedConceptsMap = new Map();
+  for (const item of answeredEntries) {
+    if (!item.correct && item.concept) {
+      missedConceptsMap.set(item.concept, (missedConceptsMap.get(item.concept) || 0) + 1);
+    }
+  }
+  const targetWeakConcepts = [...missedConceptsMap.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([concept]) => concept);
+
+  const entriesAtCurrent = answeredEntries.filter((e) => e.difficulty === safeDifficulty);
+  const answeredAtCurrent = entriesAtCurrent.length;
+  const correctAtCurrent = entriesAtCurrent.filter((e) => e.correct).length;
+  const incorrectAtCurrent = answeredAtCurrent - correctAtCurrent;
+  const sessionAccuracyAtCurrent = answeredAtCurrent > 0
+    ? Math.round((correctAtCurrent / answeredAtCurrent) * 100)
+    : null;
+
+  const historicalAnswered = Number(historicalAdaptation?.answered || 0);
+  const historicalSessions = Number(historicalAdaptation?.sessions || 0);
+  const cumulativeAnswered = historicalAnswered + answeredAtCurrent;
+  const totalSessionsEstimate = historicalSessions + (answeredAtCurrent > 0 ? 1 : 0);
+
+  if (alreadyAdjusted) {
+    return {
+      shouldAdjust: false,
+      fromDifficulty: safeDifficulty,
+      toDifficulty: safeDifficulty,
+      targetWeakConcepts,
+      reason: `Holding ${safeDifficulty} difficulty for the rest of this session after a prior adjustment to prevent oscillation.`,
+    };
+  }
+
+  if (answeredAtCurrent < 3) {
+    return {
+      shouldAdjust: false,
+      fromDifficulty: safeDifficulty,
+      toDifficulty: safeDifficulty,
+      targetWeakConcepts,
+      reason: `Recorded ${answeredAtCurrent}/3 in-session checkpoints at ${safeDifficulty} difficulty. Keeping difficulty steady until enough answers are observed.`,
+    };
+  }
+
+  const diffIndex = DIFFICULTIES.indexOf(safeDifficulty);
+  const latestThree = entriesAtCurrent.slice(-3);
+  const threeInARowCorrect = latestThree.length === 3 && latestThree.every((e) => e.correct);
+  const threeInARowWrong = latestThree.length === 3 && latestThree.every((e) => !e.correct);
+
+  // Step up only when sustained mastery is backed by >=3 in-session answers + sufficient cumulative evidence (or 4+ clean)
+  const canStepUp =
+    diffIndex < DIFFICULTIES.length - 1 &&
+    (
+      (threeInARowCorrect && cumulativeAnswered >= ADAPTIVE_MIN_ANSWERS && totalSessionsEstimate >= ADAPTIVE_MIN_SESSIONS) ||
+      (answeredAtCurrent >= 4 && sessionAccuracyAtCurrent === 100)
+    );
+
+  if (canStepUp) {
+    const nextDiff = DIFFICULTIES[diffIndex + 1];
+    return {
+      shouldAdjust: true,
+      fromDifficulty: safeDifficulty,
+      toDifficulty: nextDiff,
+      targetWeakConcepts,
+      reason: `Strong streak (${correctAtCurrent}/${answeredAtCurrent} correct at ${safeDifficulty}) with verified cumulative evidence — stepping up to ${nextDiff} difficulty.`,
+    };
+  }
+
+  // Step down when >=3 wrong at current difficulty (<=40% accuracy or 3 consecutive misses)
+  const canStepDown =
+    diffIndex > 0 &&
+    (threeInARowWrong || (incorrectAtCurrent >= 3 && (sessionAccuracyAtCurrent ?? 100) <= 40));
+
+  if (canStepDown) {
+    const nextDiff = DIFFICULTIES[diffIndex - 1];
+    const focusNote = targetWeakConcepts[0] ? ` targeting ${targetWeakConcepts[0]}` : "";
+    return {
+      shouldAdjust: true,
+      fromDifficulty: safeDifficulty,
+      toDifficulty: nextDiff,
+      targetWeakConcepts,
+      reason: `${incorrectAtCurrent} incorrect responses at ${safeDifficulty} difficulty — stepping down to ${nextDiff} reinforcement${focusNote}.`,
+    };
+  }
+
+  return {
+    shouldAdjust: false,
+    fromDifficulty: safeDifficulty,
+    toDifficulty: safeDifficulty,
+    targetWeakConcepts,
+    reason: targetWeakConcepts[0]
+      ? `Keeping ${safeDifficulty} difficulty (${correctAtCurrent}/${answeredAtCurrent} accurate) while prioritizing ${targetWeakConcepts[0]}.`
+      : `Keeping ${safeDifficulty} difficulty (${correctAtCurrent}/${answeredAtCurrent} accurate in this session).`,
+  };
+}
+
 function normalizeTopic(value) {
   return String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
@@ -183,6 +314,7 @@ function buildAdaptiveWorkspaceOverview({
       accuracy,
       lastPracticedAt: item.lastPracticedAt,
       evidenceSource: "Practice History",
+      confidence: computeEvidenceConfidence(item.answered, adaptation.sessions || (item.answered > 0 ? 1 : 0)),
       adaptation,
     };
   });
@@ -210,6 +342,7 @@ function buildAdaptiveWorkspaceOverview({
         lastPracticedAt: null,
         evidenceSource: (ev.sources || []).join(", ") || "Verified Career Evidence",
         strength: ev.strength,
+        confidence: "verified",
         adaptation: null,
       });
     }
@@ -246,6 +379,7 @@ function buildAdaptiveWorkspaceOverview({
       accuracy: null,
       lastPracticedAt: null,
       evidenceSource: "Career Context Gap",
+      confidence: "insufficient",
       needsBaseline: true,
       adaptation: evaluateAdaptiveEvidence({ sessions: completedSessions, topic: skillName, requestedDifficulty: "medium" }),
     });
@@ -265,6 +399,7 @@ function buildAdaptiveWorkspaceOverview({
       accuracy: null,
       lastPracticedAt: null,
       evidenceSource: "Career Profile Skill",
+      confidence: "insufficient",
       needsBaseline: true,
       adaptation: evaluateAdaptiveEvidence({ sessions: completedSessions, topic: rawSkill, requestedDifficulty: "medium" }),
     });
@@ -354,12 +489,100 @@ function buildAdaptiveWorkspaceOverview({
     completedAt: session.completedAt || session.createdAt || null,
   }));
 
+  const chronologicalSessions = [...completedSessions]
+    .slice(0, 8)
+    .reverse()
+    .map((session, idx) => ({
+      index: idx + 1,
+      sessionId: session.sessionId,
+      topic: session.topic || "General",
+      type: session.type || "technical",
+      difficulty: session.difficulty || "medium",
+      score: session.score ?? null,
+      accuracy: session.accuracy ?? null,
+      completedAt: session.completedAt || session.createdAt || null,
+    }));
+
+  const trendObj = performance?.trend || {
+    available: false,
+    direction: "unknown",
+    message: "Complete at least two practice sessions to measure improvement.",
+  };
+  const learningProgress = {
+    available: chronologicalSessions.length >= 2,
+    sessionsCount: completedSessions.length,
+    timeline: chronologicalSessions,
+    delta: trendObj.available && typeof trendObj.difference === "number" ? trendObj.difference : null,
+    direction: trendObj.direction || "unknown",
+    headline: !hasPracticeHistory
+      ? "Complete your first session to start tracking progress across attempts."
+      : chronologicalSessions.length < 2
+      ? "One completed session recorded. Complete a second session to measure cross-session progress."
+      : trendObj.direction === "improving"
+      ? `Accuracy improved by +${trendObj.difference || 0}% compared to your earlier sessions.`
+      : trendObj.direction === "declining"
+      ? `Recent accuracy shifted by ${trendObj.difference || 0}% — targeted reinforcement recommended.`
+      : "Performance has held steady across recent sessions.",
+  };
+
+  const topicSessionCount = completedSessions.filter(
+    (s) => normalizeTopic(s.topic) === normalizeTopic(targetTopic)
+  ).length;
+  const topicTotalAnswered = Math.max(
+    currentAdaptation.answered,
+    matchedPracticed?.answered || 0
+  );
+  const topicTotalSessions = Math.max(currentAdaptation.sessions, topicSessionCount);
+  const coachConfidence = computeEvidenceConfidence(topicTotalAnswered, topicTotalSessions);
+  const topicReason = !hasPracticeHistory
+    ? `Selected ${targetTopic} as your starting focus${careerContext?.targetRole ? ` aligned to ${careerContext.targetRole}` : ""}.`
+    : weakestPracticed && normalizeTopic(weakestPracticed.skill) === normalizeTopic(targetTopic)
+    ? `Chosen because your measured accuracy in ${targetTopic} is ${weakestPracticed.accuracy}% across ${weakestPracticed.answered} answered questions${topicWeakConcepts.length ? ` (especially ${topicWeakConcepts.slice(0, 2).join(", ")})` : ""}.`
+    : matchedPracticed
+    ? `Focused on ${targetTopic} where your current measured accuracy is ${matchedPracticed.accuracy ?? "pending"}% across ${currentAdaptation.sessions || 1} session(s).`
+    : `Chosen because ${targetTopic} appears in your career focus without a completed practice baseline yet.`;
+
+  const coachHeadline = !hasPracticeHistory
+    ? `Let's establish your ${targetTopic} baseline.`
+    : currentAdaptation.evidenceSufficient && currentAdaptation.decision === "decrease"
+    ? `Let's reinforce ${targetTopic} before raising the bar.`
+    : currentAdaptation.evidenceSufficient && currentAdaptation.decision === "increase"
+    ? `You're ready to push ${targetTopic} to ${currentAdaptation.recommendedDifficulty} difficulty.`
+    : matchedPracticed
+    ? `Building verified evidence in ${targetTopic} (${currentAdaptation.answered}/${ADAPTIVE_MIN_ANSWERS} answers).`
+    : `Ready for your first ${targetTopic} calibration session.`;
+
+  const coachMessage = !hasPracticeHistory
+    ? "I don't fabricate scores or mastery without completed attempts. Take a short 5- or 10-question baseline so I can map your concept strengths and tailor future difficulty."
+    : !currentAdaptation.evidenceSufficient
+    ? `You currently have ${overallAccuracy ?? "measured"}% accuracy overall across ${completedSessions.length} session(s). Because reliable adaptation requires at least ${ADAPTIVE_MIN_ANSWERS} answered questions across ${ADAPTIVE_MIN_SESSIONS} sessions in ${targetTopic}, I'm holding ${currentAdaptation.recommendedDifficulty} difficulty while collecting clean evidence.`
+    : `Based on ${currentAdaptation.answered} answered questions across ${currentAdaptation.sessions} sessions in ${targetTopic} (${currentAdaptation.accuracy}% accuracy at ${currentAdaptation.baseDifficulty}), I selected ${currentAdaptation.recommendedDifficulty} difficulty${topicWeakConcepts.length ? ` and prioritized ${topicWeakConcepts.slice(0, 2).join(" & ")}` : ""}.`;
+
+  const coachSummary = {
+    headline: coachHeadline,
+    message: coachMessage,
+    actionLabel: !matchedPracticed
+      ? `Start ${targetTopic} Baseline`
+      : currentAdaptation.decision === "decrease"
+      ? `Start ${targetTopic} Reinforcement`
+      : `Continue Adaptive ${targetTopic}`,
+    confidence: coachConfidence,
+    whyThisPractice: {
+      topicReason,
+      difficultyReason: recommendationReason,
+      weakConcepts: topicWeakConcepts,
+      evidenceSummary: `${currentAdaptation.answered}/${ADAPTIVE_MIN_ANSWERS} answers · ${currentAdaptation.sessions}/${ADAPTIVE_MIN_SESSIONS} sessions`,
+    },
+  };
+
   return {
     available: hasPracticeHistory,
     evidenceThreshold: {
       minAnswers: ADAPTIVE_MIN_ANSWERS,
       minSessions: ADAPTIVE_MIN_SESSIONS,
     },
+    coachSummary,
+    learningProgress,
     overview: {
       hasHistory: hasPracticeHistory,
       sessions: completedSessions.length,
@@ -368,11 +591,7 @@ function buildAdaptiveWorkspaceOverview({
       correctAnswers,
       overallScore,
       overallAccuracy,
-      trend: performance?.trend || {
-        available: false,
-        direction: "unknown",
-        message: "Complete at least two practice sessions to measure improvement.",
-      },
+      trend: trendObj,
       targetRole: careerContext?.targetRole || null,
       currentFocus: targetTopic,
       currentAdaptation,
@@ -388,6 +607,7 @@ function buildAdaptiveWorkspaceOverview({
       type: resolvedType,
       recommendedDifficulty: currentAdaptation.recommendedDifficulty,
       decision: currentAdaptation.decision,
+      confidence: coachConfidence,
       evidenceSufficient: currentAdaptation.evidenceSufficient,
       insufficientHistory: !currentAdaptation.evidenceSufficient,
       evidenceProgress: {
@@ -397,6 +617,7 @@ function buildAdaptiveWorkspaceOverview({
         requiredSessions: ADAPTIVE_MIN_SESSIONS,
       },
       reason: recommendationReason,
+      whyThisPractice: coachSummary.whyThisPractice,
       previousPerformance: matchedPracticed
         ? {
             available: true,
@@ -446,6 +667,27 @@ class AdaptivePracticeService {
     return evaluateAdaptiveEvidence({ sessions, topic, requestedDifficulty });
   }
 
+  async getWeakConceptsForUser({ userId, topic = null } = {}) {
+    if (!userId) throw new Error("userId is required.");
+    const isReady = !this.model?.db || this.model.db.readyState === 1;
+    if (!isReady || typeof this.model?.find !== "function") return [];
+    try {
+      const sessions = await this.model.find({ userId, status: "completed" })
+        .select("topic questions.questionId questions.topic questions.concept questions.skill answers.questionId answers.correct completedAt createdAt")
+        .sort({ completedAt: -1, createdAt: -1 })
+        .limit(20)
+        .lean();
+      const overview = buildAdaptiveWorkspaceOverview({ sessions, topic });
+      const targetLower = normalizeTopic(topic);
+      const concepts = overview.skillIntelligence?.weakConcepts || [];
+      if (!targetLower) return concepts.map((c) => c.concept);
+      const matching = concepts.filter((c) => normalizeTopic(c.topic) === targetLower);
+      return (matching.length ? matching : concepts).map((c) => c.concept);
+    } catch (_) {
+      return [];
+    }
+  }
+
   async getWorkspaceOverview({ userId, topic = null, type = null, careerContext = null } = {}) {
     if (!userId) throw new Error("userId is required.");
     let sessions = [];
@@ -490,5 +732,7 @@ module.exports = {
   AdaptivePracticeService,
   adaptivePracticeService: new AdaptivePracticeService(),
   evaluateAdaptiveEvidence,
+  evaluateMidSessionAdjustment,
+  computeEvidenceConfidence,
   buildAdaptiveWorkspaceOverview,
 };

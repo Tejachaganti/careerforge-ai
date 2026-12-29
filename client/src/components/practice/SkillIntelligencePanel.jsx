@@ -9,6 +9,12 @@ function formatRecency(value) {
   return date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+function getConfidenceLabel(confidence) {
+  if (confidence === "verified") return { text: "Verified", tone: "emerald" };
+  if (confidence === "developing") return { text: "Developing", tone: "indigo" };
+  return { text: "Needs Evidence", tone: "slate" };
+}
+
 export default function SkillIntelligencePanel({
   skillIntelligence,
   activeTopic,
@@ -37,10 +43,10 @@ export default function SkillIntelligencePanel({
             </span>
             <div>
               <h2 className="text-sm font-black uppercase tracking-wider text-slate-100">
-                Skill Intelligence
+                Your Skill Intelligence
               </h2>
               <p className="text-xs text-slate-400">
-                Select any skill or concept to focus adaptive practice
+                Strengths, weak skills, weak concepts, and real evidence confidence
               </p>
             </div>
           </div>
@@ -67,7 +73,7 @@ export default function SkillIntelligencePanel({
         </div>
 
         {/* Tab Body */}
-        <div role="tabpanel" className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+        <div role="tabpanel" className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
           {activeTab === "improving" && (
             improvingSkills.length === 0 ? (
               <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-5 text-center space-y-1.5">
@@ -79,6 +85,7 @@ export default function SkillIntelligencePanel({
             ) : (
               improvingSkills.map((item) => {
                 const isSelected = String(activeTopic || "").toLowerCase() === String(item.skill || "").toLowerCase();
+                const conf = getConfidenceLabel(item.confidence);
                 return (
                   <div
                     key={item.skill}
@@ -101,9 +108,12 @@ export default function SkillIntelligencePanel({
                           Source: {item.evidenceSource || "Practice"} · {formatRecency(item.lastPracticedAt)}
                         </p>
                       </div>
-                      <Badge tone={item.accuracy != null && item.accuracy < 50 ? "rose" : "amber"} size="xs">
-                        {item.accuracy != null ? `${item.accuracy}%` : "Needs Baseline"}
-                      </Badge>
+                      <div className="flex items-center gap-1.5">
+                        <Badge tone={conf.tone} size="xs">{conf.text}</Badge>
+                        <Badge tone={item.accuracy != null && item.accuracy < 50 ? "rose" : "amber"} size="xs">
+                          {item.accuracy != null ? `${item.accuracy}%` : "Needs Baseline"}
+                        </Badge>
+                      </div>
                     </div>
                     {item.accuracy != null && (
                       <ProgressBar value={item.accuracy} color={item.accuracy < 50 ? "rose" : "amber"} size="sm" />
@@ -137,41 +147,47 @@ export default function SkillIntelligencePanel({
                 </p>
               </div>
             ) : (
-              strongSkills.map((item) => (
-                <div key={item.skill} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => onSelectSkill?.(item.skill, item.type)}
-                        className="text-xs font-bold text-slate-100 hover:text-violet-300 text-left cursor-pointer"
-                      >
-                        {item.skill}
-                      </button>
-                      <p className="text-[10px] text-slate-400">
-                        {item.evidenceSource} · {formatRecency(item.lastPracticedAt)}
-                      </p>
+              strongSkills.map((item) => {
+                const conf = getConfidenceLabel(item.confidence || "verified");
+                return (
+                  <div key={item.skill} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => onSelectSkill?.(item.skill, item.type)}
+                          className="text-xs font-bold text-slate-100 hover:text-violet-300 text-left cursor-pointer"
+                        >
+                          {item.skill}
+                        </button>
+                        <p className="text-[10px] text-slate-400">
+                          {item.evidenceSource} · {formatRecency(item.lastPracticedAt)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Badge tone={conf.tone} size="xs">{conf.text}</Badge>
+                        <Badge tone="emerald" size="xs">
+                          {item.accuracy != null ? `${item.accuracy}%` : "Verified"}
+                        </Badge>
+                      </div>
                     </div>
-                    <Badge tone="emerald" size="xs">
-                      {item.accuracy != null ? `${item.accuracy}%` : "Verified"}
-                    </Badge>
+                    {item.accuracy != null && <ProgressBar value={item.accuracy} color="emerald" size="sm" />}
+                    <div className="flex items-center justify-between pt-0.5">
+                      <span className="text-[10px] text-slate-400">
+                        {item.answered > 0 ? `${item.answered} answered` : "Cross-source verified"}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        disabled={isSubmitting}
+                        onClick={() => onPracticeSkill?.(item.skill, item.type || "technical", item.adaptation?.recommendedDifficulty || "adaptive")}
+                      >
+                        Challenge Next
+                      </Button>
+                    </div>
                   </div>
-                  {item.accuracy != null && <ProgressBar value={item.accuracy} color="emerald" size="sm" />}
-                  <div className="flex items-center justify-between pt-0.5">
-                    <span className="text-[10px] text-slate-400">
-                      {item.answered > 0 ? `${item.answered} answered` : "Cross-source verified"}
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      disabled={isSubmitting}
-                      onClick={() => onPracticeSkill?.(item.skill, item.type || "technical", item.adaptation?.recommendedDifficulty || "adaptive")}
-                    >
-                      Challenge Next
-                    </Button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )
           )}
 

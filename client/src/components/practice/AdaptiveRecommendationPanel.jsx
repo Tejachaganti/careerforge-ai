@@ -1,6 +1,6 @@
 import { Card, Badge, Button, ProgressBar } from "../ui/DesignSystem";
 import { PRACTICE_DOMAINS } from "../../services/practiceCenter";
-import { FiCpu, FiZap, FiClock, FiSliders, FiInfo, FiCheckCircle } from "react-icons/fi";
+import { FiSliders, FiZap, FiClock, FiInfo, FiCheckCircle, FiHelpCircle } from "react-icons/fi";
 
 const DECISION_LABELS = {
   increase: { label: "Stepping Up Difficulty", tone: "emerald" },
@@ -8,7 +8,7 @@ const DECISION_LABELS = {
   maintain: { label: "Maintaining Difficulty", tone: "indigo" },
   maintain_at_maximum: { label: "Mastery at Hard", tone: "emerald" },
   maintain_at_minimum: { label: "Foundational Easy", tone: "amber" },
-  insufficient_evidence: { label: "Insufficient History for Adaptation", tone: "slate" },
+  insufficient_evidence: { label: "Calibrating (Baseline Needed)", tone: "slate" },
 };
 
 export default function AdaptiveRecommendationPanel({
@@ -28,24 +28,26 @@ export default function AdaptiveRecommendationPanel({
   onStartAdaptiveSession,
 }) {
   const rec = recommendation || {};
+  const why = rec.whyThisPractice || {};
   const evidence = rec.evidenceProgress || { answered: 0, requiredAnswers: 5, sessions: 0, requiredSessions: 2 };
   const decisionMeta = DECISION_LABELS[rec.decision] || DECISION_LABELS.insufficient_evidence;
   const answerPct = Math.min(100, Math.round((evidence.answered / Math.max(1, evidence.requiredAnswers)) * 100));
   const sessionPct = Math.min(100, Math.round((evidence.sessions / Math.max(1, evidence.requiredSessions)) * 100));
+  const weakConcepts = why.weakConcepts || [];
 
   return (
     <Card variant="default" className="p-5 md:p-6 space-y-5 border-slate-800 bg-slate-900/90">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
         <div className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-500/15 border border-violet-500/30 text-violet-300">
-            <FiCpu />
+            <FiSliders />
           </span>
           <div>
             <h2 className="text-sm font-black uppercase tracking-wider text-slate-100">
-              AI Adaptive Practice Engine
+              Personalized Practice
             </h2>
             <p className="text-xs text-slate-400">
-              Calibrates questions from verified performance and Career Context weak areas
+              AI-guided session controls calibrated from your verified history
             </p>
           </div>
         </div>
@@ -54,16 +56,12 @@ export default function AdaptiveRecommendationPanel({
         </Badge>
       </div>
 
-      {/* Actionable AI Recommendation Card (Measured vs Recommendation clearly distinguished) */}
+      {/* Why This Practice? Reasoning Box */}
       <div className="rounded-xl border border-violet-500/25 bg-[#151828] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-violet-300 block">
-              Recommended Next Session
-            </span>
-            <h3 className="text-base font-black text-slate-100 mt-0.5">
-              {rec.topic || selectedTopic}
-            </h3>
+          <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-violet-300">
+            <FiHelpCircle />
+            <span>Why This Practice?</span>
           </div>
           <div className="flex items-center gap-2">
             <Badge tone="indigo" size="xs">{String(rec.type || selectedType).replace("_", " ")}</Badge>
@@ -73,9 +71,29 @@ export default function AdaptiveRecommendationPanel({
           </div>
         </div>
 
-        <p className="text-xs text-slate-300 leading-relaxed">
-          {rec.reason || "Complete at least 5 answered questions across 2 sessions in a topic before difficulty adapts automatically."}
-        </p>
+        <div className="space-y-2 text-xs text-slate-300 leading-relaxed">
+          <p>
+            <strong className="text-slate-100">Topic Focus ({rec.topic || selectedTopic}):</strong>{" "}
+            {why.topicReason || rec.reason || `Focused on ${selectedTopic} based on your active practice priorities.`}
+          </p>
+          <p>
+            <strong className="text-slate-100">Difficulty Choice:</strong>{" "}
+            {why.difficultyReason || rec.reason || "Complete at least 5 answered questions across 2 sessions in a topic before difficulty adapts automatically."}
+          </p>
+        </div>
+
+        {weakConcepts.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 mr-1">
+              Targeting Weak Concepts:
+            </span>
+            {weakConcepts.slice(0, 4).map((concept) => (
+              <Badge key={concept} tone="amber" size="xs">
+                {concept}
+              </Badge>
+            ))}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
           <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 space-y-1">
@@ -129,7 +147,7 @@ export default function AdaptiveRecommendationPanel({
         </div>
       </div>
 
-      {/* Focused Adaptive Session Configuration */}
+      {/* Personalized Session Controls */}
       <div className="space-y-3 pt-1">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div>
@@ -245,13 +263,12 @@ export default function AdaptiveRecommendationPanel({
         </div>
 
         <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <span className="text-[11px] text-slate-400 inline-flex items-center gap-1.5">
-            <FiSliders className="text-violet-300" />
+          <span className="text-[11px] text-slate-400">
             {selectedDifficulty === "adaptive"
               ? rec.evidenceSufficient
-                ? `Adaptive engine selects ${rec.recommendedDifficulty} based on verified evidence.`
+                ? `Adaptive engine selects ${rec.recommendedDifficulty} difficulty and avoids repeat questions.`
                 : `Calibrating baseline at ${rec.recommendedDifficulty} until 5 answers across 2 sessions exist.`
-              : `Manual ${selectedDifficulty} difficulty selected.`}
+              : `Manual ${selectedDifficulty} difficulty with repeat prevention active.`}
           </span>
           <Button
             variant="gradient"
@@ -261,7 +278,7 @@ export default function AdaptiveRecommendationPanel({
           >
             <FiZap className="mr-1.5" />
             {isSubmitting
-              ? "Preparing Adaptive Session…"
+              ? "Preparing Session…"
               : rec.insufficientHistory
               ? `Start ${selectedTopic} Baseline`
               : `Start Adaptive ${selectedTopic}`}

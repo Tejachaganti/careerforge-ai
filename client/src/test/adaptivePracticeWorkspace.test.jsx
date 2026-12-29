@@ -9,6 +9,26 @@ import { QUICK_PRACTICE_PRESETS } from "../services/practiceCenter";
 const EMPTY_ADAPTIVE_OVERVIEW = {
   available: false,
   evidenceThreshold: { minAnswers: 5, minSessions: 2 },
+  coachSummary: {
+    headline: "Let's establish your Node.js baseline.",
+    message: "I don't fabricate scores or mastery without completed attempts. Take a short baseline session so I can identify concept gaps and tailor difficulty.",
+    actionLabel: "Start Node.js Baseline",
+    confidence: "insufficient",
+    whyThisPractice: {
+      topicReason: "Selected Node.js as your starting focus aligned to Backend Engineer.",
+      difficultyReason: "Insufficient practice history to adapt difficulty automatically.",
+      weakConcepts: [],
+      evidenceSummary: "0/5 answers · 0/2 sessions",
+    },
+  },
+  learningProgress: {
+    available: false,
+    sessionsCount: 0,
+    timeline: [],
+    delta: null,
+    direction: "unknown",
+    headline: "Complete your first session to start tracking progress across attempts.",
+  },
   overview: {
     hasHistory: false,
     sessions: 0,
@@ -68,6 +88,29 @@ const EMPTY_ADAPTIVE_OVERVIEW = {
 const POPULATED_ADAPTIVE_OVERVIEW = {
   available: true,
   evidenceThreshold: { minAnswers: 5, minSessions: 2 },
+  coachSummary: {
+    headline: "Let's reinforce SQL before raising the bar.",
+    message: "Based on 6 answered questions across 2 sessions in SQL (33% accuracy at medium), I selected easy difficulty and prioritized Window Functions.",
+    actionLabel: "Start SQL Reinforcement",
+    confidence: "developing",
+    whyThisPractice: {
+      topicReason: "Chosen because your measured accuracy in SQL is 33% across 6 answered questions (especially Window Functions).",
+      difficultyReason: "4 incorrect responses across 2 sessions indicate SQL needs reinforcement before increasing difficulty.",
+      weakConcepts: ["Window Functions"],
+      evidenceSummary: "6/5 answers · 2/2 sessions",
+    },
+  },
+  learningProgress: {
+    available: true,
+    sessionsCount: 3,
+    delta: 12,
+    direction: "improving",
+    headline: "Accuracy improved by +12% compared to your earlier sessions.",
+    timeline: [
+      { sessionId: "s-0", topic: "SQL", type: "technical", difficulty: "medium", score: 25, accuracy: 25, completedAt: "2026-12-25T10:00:00.000Z" },
+      { sessionId: "s-1", topic: "SQL", type: "technical", difficulty: "medium", score: 33, accuracy: 33, completedAt: "2026-12-27T10:00:00.000Z" },
+    ],
+  },
   overview: {
     hasHistory: true,
     sessions: 3,
@@ -227,15 +270,17 @@ describe("Adaptive Practice Workspace (V3)", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText("AI Adaptive Practice Engine")).toBeInTheDocument();
-    expect(screen.getByText("No completed practice baseline yet")).toBeInTheDocument();
-    expect(screen.getByText("Insufficient History for Adaptation")).toBeInTheDocument();
+    expect(await screen.findByText("Personalized Practice")).toBeInTheDocument();
+    expect(screen.getByText("AI Practice Coach")).toBeInTheDocument();
+    expect(screen.getByText("Why This Practice?")).toBeInTheDocument();
+    expect(screen.getByText("Your Skill Intelligence")).toBeInTheDocument();
+    expect(screen.getByText("Calibrating Baseline")).toBeInTheDocument();
     expect(screen.getByText("0/5 answers · 0/2 sessions")).toBeInTheDocument();
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByRole("button", { name: /Start Node\.js Baseline/i })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Start Node\.js Baseline/i }).length).toBeGreaterThanOrEqual(1);
   });
 
-  it("displays populated skill intelligence, weak concepts, and updates recommendation when selecting a skill", async () => {
+  it("displays populated skill intelligence, weak concepts, learning progress, and updates recommendation when selecting a skill", async () => {
     vi.spyOn(practiceService, "getHistory").mockResolvedValue([
       { sessionId: "s-1", type: "technical", topic: "SQL", difficulty: "medium", score: 33, correctAnswers: 2, totalQuestions: 6 },
     ]);
@@ -250,7 +295,8 @@ describe("Adaptive Practice Workspace (V3)", () => {
 
     expect(await screen.findByText("Reinforcement Step-Down")).toBeInTheDocument();
     expect(screen.getByText("6/5 answers · 2/2 sessions")).toBeInTheDocument();
-    expect(screen.getByText("Improving (+12%)")).toBeInTheDocument();
+    expect(screen.getByText("+12% across sessions")).toBeInTheDocument();
+    expect(screen.getByText("Learning Progress")).toBeInTheDocument();
 
     // Switch to Weak Concepts tab
     fireEvent.click(screen.getByRole("tab", { name: /Weak Concepts \(1\)/i }));
@@ -266,7 +312,7 @@ describe("Adaptive Practice Workspace (V3)", () => {
     expect(screen.getByRole("button", { name: /Start Adaptive JavaScript/i })).toBeInTheDocument();
   });
 
-  it("launches adaptive practice session, submits answers, and separates measured results from AI adaptation", async () => {
+  it("supports immediate concept feedback, adaptive next-question replacement, and separated final evaluation", async () => {
     vi.spyOn(practiceService, "getHistory").mockResolvedValue([]);
     vi.spyOn(practiceService, "getPerformance").mockResolvedValue(null);
     vi.spyOn(practiceService, "getAdaptiveOverview").mockResolvedValue(POPULATED_ADAPTIVE_OVERVIEW);
@@ -276,30 +322,68 @@ describe("Adaptive Practice Workspace (V3)", () => {
       type: "technical",
       topic: "SQL",
       difficulty: "easy",
+      adaptiveMode: true,
       questionSource: "AI",
       adaptation: POPULATED_ADAPTIVE_OVERVIEW.overview.currentAdaptation,
       questions: [
         {
           questionId: "sq-1",
+          concept: "Window Functions",
+          difficulty: "easy",
           question: "Which clause assigns an output window partition?",
           options: ["OVER (PARTITION BY ...)", "GROUP BY", "HAVING", "JOIN"],
         },
+        {
+          questionId: "sq-2",
+          concept: "Joins",
+          difficulty: "easy",
+          question: "Initial placeholder next question?",
+          options: ["INNER", "OUTER", "LEFT", "CROSS"],
+        },
       ],
+    });
+
+    const answerSpy = vi.spyOn(practiceService, "submitAnswer").mockResolvedValue({
+      sessionId: "adaptive-sess-1",
+      questionId: "sq-1",
+      selectedOption: "OVER (PARTITION BY ...)",
+      correct: true,
+      correctAnswer: "OVER (PARTITION BY ...)",
+      concept: "Window Functions",
+      explanation: "Window functions compute aggregates across partitions defined by OVER (PARTITION BY ...).",
+      whyIncorrect: null,
+      adaptationUpdate: {
+        difficultyChanged: true,
+        fromDifficulty: "easy",
+        toDifficulty: "medium",
+        reason: "Sustained accuracy on Window Functions — stepping up to medium difficulty.",
+        nextQuestionReplaced: true,
+        nextQuestionIndex: 1,
+        nextQuestion: {
+          questionId: "sq-adapted-2",
+          type: "technical",
+          topic: "SQL",
+          difficulty: "medium",
+          concept: "Window Frames",
+          question: "Adapted medium question: What defines rows relative to current row in OVER()?",
+          options: ["ROWS BETWEEN", "ORDER GROUP", "LIMIT BY", "HAVING OVER"],
+        },
+      },
     });
 
     const submitSpy = vi.spyOn(practiceService, "submitSession").mockResolvedValue({
       sessionId: "adaptive-sess-1",
       type: "technical",
       topic: "SQL",
-      difficulty: "easy",
+      difficulty: "medium",
       score: 100,
       accuracy: 100,
-      totalQuestions: 1,
-      attemptedQuestions: 1,
-      correctAnswers: 1,
+      totalQuestions: 2,
+      attemptedQuestions: 2,
+      correctAnswers: 2,
       recommendedDifficulty: "medium",
       adaptation: {
-        answered: 7,
+        answered: 8,
         sessions: 3,
         requiredAnswers: 5,
         requiredSessions: 2,
@@ -338,6 +422,7 @@ describe("Adaptive Practice Workspace (V3)", () => {
           type: "technical",
           topic: "SQL",
           difficulty: "adaptive",
+          adaptiveMode: true,
           count: 10,
         })
       );
@@ -345,6 +430,28 @@ describe("Adaptive Practice Workspace (V3)", () => {
 
     expect(await screen.findByText("Which clause assigns an output window partition?")).toBeInTheDocument();
     fireEvent.click(screen.getByText("OVER (PARTITION BY ...)"));
+
+    const checkBtn = await screen.findByRole("button", { name: /Check Answer & Feedback/i });
+    fireEvent.click(checkBtn);
+
+    await waitFor(() => {
+      expect(answerSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: "adaptive-sess-1",
+          questionId: "sq-1",
+          selectedOption: "OVER (PARTITION BY ...)",
+        })
+      );
+    });
+
+    expect(await screen.findByText(/Correct ✓ Concept Verified/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sustained accuracy on Window Functions/i)).toBeInTheDocument();
+
+    // Advance to the dynamically replaced next question
+    fireEvent.click(screen.getByRole("button", { name: /Next/i }));
+    expect(await screen.findByText(/Adapted medium question: What defines rows relative to current row/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("ROWS BETWEEN"));
     fireEvent.click(screen.getByRole("button", { name: /Submit Test/i }));
 
     await waitFor(() => {

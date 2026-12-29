@@ -208,6 +208,38 @@ const practiceAttemptSchema = new mongoose.Schema(
       default: "created",
     },
 
+    adaptiveMode: {
+      type: Boolean,
+      default: false,
+    },
+
+    currentDifficulty: {
+      type: String,
+      enum: allowedDifficulties,
+      default: "medium",
+    },
+
+    weakConceptsTargeted: {
+      type: [String],
+      default: [],
+    },
+
+    adaptiveHistory: {
+      type: [
+        {
+          questionId: String,
+          correct: Boolean,
+          concept: String,
+          difficultyBefore: String,
+          difficultyAfter: String,
+          difficultyChanged: Boolean,
+          reason: String,
+          timestamp: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
+
     completedAt: {
       type: Date,
       default: null,

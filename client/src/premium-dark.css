@@ -149,11 +149,56 @@ body {
 .cf-main [class~="text-emerald-600"], .cf-main [class~="text-green-600"] { color: #6ee7b7 !important; }
 .cf-main [class~="text-amber-600"], .cf-main [class~="text-orange-600"] { color: #fcd34d !important; }
 .cf-main [class~="text-rose-600"], .cf-main [class~="text-red-600"] { color: #fda4af !important; }
-.cf-main [class~="bg-emerald-50"], .cf-main [class~="bg-green-50"] { background: #102b24 !important; }
-.cf-main [class~="bg-amber-50"], .cf-main [class~="bg-orange-50"] { background: #332814 !important; }
-.cf-main [class~="bg-rose-50"], .cf-main [class~="bg-red-50"] { background: #351c27 !important; }
-.cf-main [class~="bg-blue-50"] { background: #14253a !important; }
-.cf-main [class~="bg-indigo-50"], .cf-main [class~="bg-violet-50"] { background: #211b35 !important; }
+.cf-main [class~="bg-emerald-50"], .cf-main [class~="bg-green-50"],
+.cf-modal-portal [class~="bg-emerald-50"], .cf-modal-portal [class~="bg-green-50"] { background: #102b24 !important; }
+.cf-main [class~="bg-amber-50"], .cf-main [class~="bg-orange-50"],
+.cf-modal-portal [class~="bg-amber-50"], .cf-modal-portal [class~="bg-orange-50"] { background: #332814 !important; }
+.cf-main [class~="bg-rose-50"], .cf-main [class~="bg-red-50"],
+.cf-modal-portal [class~="bg-rose-50"], .cf-modal-portal [class~="bg-red-50"] { background: #351c27 !important; }
+.cf-main [class~="bg-blue-50"], .cf-modal-portal [class~="bg-blue-50"] { background: #14253a !important; }
+.cf-main [class~="bg-indigo-50"], .cf-main [class~="bg-violet-50"],
+.cf-modal-portal [class~="bg-indigo-50"], .cf-modal-portal [class~="bg-violet-50"] { background: #211b35 !important; }
+
+/* Readable dark-surface badge & modal typography */
+:is(.cf-main, .cf-modal-portal) [class~="text-emerald-700"],
+:is(.cf-main, .cf-modal-portal) [class~="text-emerald-800"] { color: #6ee7b7 !important; }
+:is(.cf-main, .cf-modal-portal) [class~="text-amber-700"],
+:is(.cf-main, .cf-modal-portal) [class~="text-amber-800"],
+:is(.cf-main, .cf-modal-portal) [class~="text-amber-900"] { color: #fcd34d !important; }
+:is(.cf-main, .cf-modal-portal) [class~="text-rose-700"],
+:is(.cf-main, .cf-modal-portal) [class~="text-rose-800"],
+:is(.cf-main, .cf-modal-portal) [class~="text-rose-900"] { color: #fda4af !important; }
+:is(.cf-main, .cf-modal-portal) [class~="text-indigo-700"],
+:is(.cf-main, .cf-modal-portal) [class~="text-indigo-800"],
+:is(.cf-main, .cf-modal-portal) [class~="text-indigo-900"],
+:is(.cf-main, .cf-modal-portal) [class~="text-purple-700"] { color: #c4b5fd !important; }
+:is(.cf-main, .cf-modal-portal) [class~="text-blue-700"],
+:is(.cf-main, .cf-modal-portal) [class~="text-sky-700"] { color: #93c5fd !important; }
+.cf-modal-portal [class~="bg-white"],
+.cf-modal-portal [class~="bg-white/80"],
+.cf-modal-portal [class~="bg-white/90"] { background-color: var(--cf-surface) !important; color: var(--cf-text) !important; border: 1px solid var(--cf-border); }
+.cf-modal-portal [class~="bg-slate-50"] { background-color: var(--cf-surface-secondary) !important; color: var(--cf-text) !important; }
+.cf-modal-portal [class~="bg-slate-100"] { background-color: var(--cf-surface-raised) !important; }
+.cf-modal-portal [class~="bg-emerald-50/40"],
+.cf-modal-portal [class~="bg-emerald-50/50"],
+.cf-modal-portal [class~="bg-emerald-50/60"] { background-color: #102b24 !important; color: #d1fae5 !important; }
+.cf-modal-portal [class~="bg-rose-50/40"],
+.cf-modal-portal [class~="bg-rose-50/50"],
+.cf-modal-portal [class~="bg-rose-50/60"] { background-color: #351c27 !important; color: #ffe4e6 !important; }
+.cf-modal-portal [class~="bg-indigo-50/70"] { background-color: #211b35 !important; color: #e0e7ff !important; }
+.cf-modal-portal [class~="bg-amber-50/40"],
+.cf-modal-portal [class~="bg-amber-50/60"] { background-color: #332814 !important; color: #fef3c7 !important; }
+.cf-modal-portal [class~="text-slate-900"], .cf-modal-portal [class~="text-slate-800"] { color: #f1f3f7 !important; }
+.cf-modal-portal [class~="text-emerald-950"] { color: #d1fae5 !important; }
+.cf-modal-portal [class~="text-rose-950"] { color: #ffe4e6 !important; }
+.cf-modal-portal [class~="text-indigo-950"], .cf-modal-portal [class~="text-indigo-900"] { color: #e0e7ff !important; }
+.cf-modal-portal [class~="text-slate-700"], .cf-modal-portal [class~="text-slate-600"] { color: #c2c9d4 !important; }
+.cf-modal-portal [class~="text-slate-500"], .cf-modal-portal [class~="text-slate-400"] { color: #9ba5b5 !important; }
+.cf-modal-portal [class~="border-slate-100"], .cf-modal-portal [class~="border-slate-200"],
+.cf-modal-portal [class~="border-slate-200/70"], .cf-modal-portal [class~="border-slate-200/80"],
+.cf-modal-portal [class~="border-slate-200/90"] { border-color: var(--cf-border) !important; }
+.cf-modal-portal button[class~="bg-slate-950"] { background: #7559cf !important; border-color: #7559cf !important; color: #fff !important; }
+.cf-modal-portal select, .cf-modal-portal input { background-color: #121722 !important; color: #edf0f6 !important; border-color: #303949 !important; }
 
 /* Authentication pages keep existing flows and form markup. */
 .auth-premium, .auth-simple { color: #f1f3f7 !important; background: #0b0d12 !important; }

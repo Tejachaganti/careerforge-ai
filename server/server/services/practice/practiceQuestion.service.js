@@ -2,7 +2,7 @@
 
 const AI = require("../../ai");
 const PracticeAttempt = require("../../models/PracticeAttempt");
-const { getCuratedQuestions } = require("./practiceQuestionBank");
+const { getCuratedQuestions, deriveQuestionConcept } = require("./practiceQuestionBank");
 const { validateQuestion } = require("./practiceQuestionValidator");
 
 const {
@@ -245,6 +245,8 @@ class PracticeQuestionService {
     careerGoal,
     skills = [],
     weakAreas = [],
+    extraExcludedIds = [],
+    extraSeenQuestions = [],
   }) {
     if (!userId) {
       throw new Error("userId is required.");
@@ -289,6 +291,18 @@ class PracticeQuestionService {
           });
         } catch (err) {
           // Safe fallback if database is not connected during unit test
+        }
+      }
+
+      const normalizedExtraExcluded = (Array.isArray(extraExcludedIds) ? extraExcludedIds : []).map(String);
+      const normalizedExtraSeen = Array.isArray(extraSeenQuestions) ? extraSeenQuestions : [];
+      for (const extraId of normalizedExtraExcluded) {
+        userHistory.seenIds.add(extraId);
+      }
+      if (normalizedExtraSeen.length > 0) {
+        userHistory.seenQuestions = [...userHistory.seenQuestions, ...normalizedExtraSeen];
+        for (const q of normalizedExtraSeen) {
+          userHistory.seenFingerprints.add(computeQuestionFingerprint(q));
         }
       }
 
@@ -382,6 +396,7 @@ class PracticeQuestionService {
           excludedIds: combinedExcluded,
           excludedFingerprints: userHistory.seenFingerprints,
           seenQuestions: [...userHistory.seenQuestions, ...rawQuestions],
+          weakAreas,
         });
 
         for (const q of curated) {
@@ -420,7 +435,7 @@ class PracticeQuestionService {
           correctAnswer: cleanQ.correctAnswer,
           explanation: cleanQ.explanation,
           optionExplanations: cleanQ.optionExplanations || {},
-          concept: cleanQ.concept || cleanQ.skill || normalizedTopic,
+          concept: cleanQ.concept || cleanQ.skill || deriveQuestionConcept(cleanQ, normalizedTopic),
           category: cleanQ.category || normalizedType,
           skill: normalizedTopic,
           fingerprint: computeQuestionFingerprint(cleanQ),

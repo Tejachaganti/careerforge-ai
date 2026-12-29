@@ -19,6 +19,8 @@ function sendError(res, error) {
     error?.message?.includes("Invalid") ||
     error?.message?.includes("must be")
       ? 400
+      : error?.message?.includes("not found")
+      ? 404
       : 500;
 
   return res.status(status).json({
@@ -46,6 +48,7 @@ const createSession = async (req, res) => {
       topic,
       difficulty = "medium",
       count = 10,
+      adaptiveMode,
     } = req.body || {};
 
     let careerContext = null;
@@ -55,6 +58,7 @@ const createSession = async (req, res) => {
       // Optional evidence does not block practice generation.
     }
     const requestedDifficulty = String(difficulty || "medium").toLowerCase();
+    const isAdaptiveMode = adaptiveMode !== undefined ? Boolean(adaptiveMode) : requestedDifficulty === "adaptive";
     const adaptation = await adaptivePracticeService.analyze({
       userId,
       topic,
@@ -63,7 +67,16 @@ const createSession = async (req, res) => {
     const resolvedDifficulty = requestedDifficulty === "adaptive"
       ? adaptation.recommendedDifficulty
       : requestedDifficulty;
+    let topicWeakConcepts = [];
+    if (typeof adaptivePracticeService.getWeakConceptsForUser === "function") {
+      try {
+        topicWeakConcepts = await adaptivePracticeService.getWeakConceptsForUser({ userId, topic });
+      } catch (_) {
+        topicWeakConcepts = [];
+      }
+    }
     const verifiedWeakAreas = [
+      ...topicWeakConcepts,
       ...(careerContext?.practice?.available ? careerContext.practice.weaknesses || [] : []),
       ...(careerContext?.learning?.available ? careerContext.learning.weaknesses || [] : []),
       ...(careerContext?.coding?.available ? careerContext.coding.weaknesses || [] : []),
@@ -72,7 +85,7 @@ const createSession = async (req, res) => {
       .filter(Boolean)
       .filter((item, index, all) => all.findIndex((candidate) => candidate.toLowerCase() === item.toLowerCase()) === index);
 
-    const concurrencyKey = `${String(userId)}:${type}:${String(topic || "").toLowerCase().trim()}:${resolvedDifficulty}:${count}`;
+    const concurrencyKey = `${String(userId)}:${type}:${String(topic || "").toLowerCase().trim()}:${resolvedDifficulty}:${count}:${isAdaptiveMode}`;
     if (activeSessionCreations.has(concurrencyKey)) {
       const existingSession = await activeSessionCreations.get(concurrencyKey);
       return res.status(201).json({
@@ -101,9 +114,19 @@ const createSession = async (req, res) => {
         topic: generated.topic,
         difficulty: generated.difficulty,
         questions: generated.questions,
+        adaptiveMode: isAdaptiveMode,
+        weakConceptsTargeted: topicWeakConcepts,
       });
 
-      return { ...session, questionSource: generated.source };
+      return {
+        ...session,
+        questionSource: generated.source,
+        whyThisPractice: {
+          difficultyReason: adaptation.reason,
+          weakConcepts: topicWeakConcepts,
+          deduplicated: true,
+        },
+      };
     })();
 
     activeSessionCreations.set(concurrencyKey, creationPromise);
@@ -157,6 +180,27 @@ const submitSession = async (req, res) => {
   }
 };
 
+
+const answerQuestion = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const { sessionId } = req.params;
+    const { questionId, selectedOption, answer, timeTakenSeconds } = req.body || {};
+
+    const result = await practiceService.submitAnswer({
+      userId,
+      sessionId,
+      questionId,
+      selectedOption,
+      answer,
+      timeTakenSeconds,
+    });
+
+    return res.status(200).json(result);
+  } catch (error) {
+    return sendError(res, error);
+  }
+};
 
 /*
 |--------------------------------------------------------------------------
@@ -288,6 +332,7 @@ const adaptiveOverview = async (req, res) => {
 
 module.exports = {
   createSession,
+  answerQuestion,
   submitSession,
   getSession,
   history,
