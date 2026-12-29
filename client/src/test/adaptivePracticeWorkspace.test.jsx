@@ -572,7 +572,7 @@ describe("Adaptive Practice Workspace (V3)", () => {
     expect(workspace.className).toMatch(/fixed/);
     expect(workspace.className).toMatch(/inset-0/);
     expect(workspace.className).toMatch(/h-\[100dvh\]/);
-    expect(document.body.style.overflow).toBe("hidden");
+    await waitFor(() => expect(document.body.style.overflow).toBe("hidden"));
 
     // Background Practice Center dashboard is hidden while session is active
     expect(screen.queryByText("Practice Categories")).not.toBeInTheDocument();

@@ -5,16 +5,9 @@ import LearningHubPage from "../pages/LearningHubPage.jsx";
 import { fetchTopicQuestionBank } from "../services/learningWorkspace.js";
 import questionBankService from "../services/questionBank.service.js";
 import learningService from "../services/learning.service.js";
+import learningHubService from "../services/learningHub.service.js";
 
 describe("Learning Hub - Question Bank End-to-End Integration", () => {
-  const mockContext = {
-    targetRole: "Python Developer",
-    currentProgress: 35,
-    activeSkill: "python",
-    skillGap: { gaps: ["python", "django"] },
-    learningPlan: [{ skill: "python", status: "in_progress", progress: 40 }],
-  };
-
   const sampleQuestionBank = {
     role: "Python Developer",
     category: "Technical Roles",
@@ -39,34 +32,37 @@ describe("Learning Hub - Question Bank End-to-End Integration", () => {
         difficulty: "Easy",
         topic: "Python Syntax & Indentation",
       },
-      {
-        id: "qb-q2",
-        question: "Explain the difference between mutable and immutable types in Python.",
-        type: "descriptive",
-        modelAnswer: "Mutable types like lists can be modified in-place; immutable types like strings and tuples create new objects when modified.",
-        explanation: "Key to avoiding side effects in function arguments and multithreading.",
-        keyPoints: ["In-place modification", "Memory identity", "Hashability"],
-        difficulty: "Medium",
-        topic: "Python Data Types",
-      },
     ],
   };
 
   beforeEach(() => {
     localStorage.clear();
-    vi.spyOn(learningService, "getContext").mockResolvedValue(mockContext);
-    vi.spyOn(learningService, "evaluateSession").mockResolvedValue({ success: true });
-    vi.spyOn(learningService, "getSkillProgress").mockResolvedValue({ skills: [] });
+    vi.spyOn(learningHubService, "getOverview").mockResolvedValue({
+      recentConversations: [],
+      recentTopics: [],
+      libraryStats: { totalSaved: 0, favoritesCount: 0, collectionsCount: 0, recentSaved: [] },
+      intelligence: { openedCount: 0, studiedCount: 0, exercisesAttemptedCount: 0, demonstratedCount: 0 },
+      suggestedTopics: [],
+    });
+    vi.spyOn(learningService, "getTutorConversations").mockResolvedValue([]);
+    vi.spyOn(learningHubService, "askStudio").mockResolvedValue({
+      sessionId: "studio-qb-1",
+      topic: "Python Syntax",
+      level: "beginner",
+      message: {
+        role: "assistant",
+        kind: "lesson",
+        content: "### Python Syntax\n\nPython uses indentation whitespace for code blocks.",
+        metadata: { responseType: "lesson", externalResources: [], followUpSuggestions: [] },
+      },
+    });
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("1 & 4: persisted Question Bank loads successfully and renders questions", async () => {
-    const persistedBank = { ...sampleQuestionBank, reused: true };
-    const generateSpy = vi.spyOn(questionBankService, "generateQuestions").mockResolvedValueOnce(persistedBank);
-
+  it("deep links (/learning/:tech/:topicSlug and /learning/topic/:slug) launch AI Learning Studio automatically", async () => {
     render(
       <MemoryRouter initialEntries={["/learning/python/python-syntax"]}>
         <Routes>
@@ -75,109 +71,10 @@ describe("Learning Hub - Question Bank End-to-End Integration", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByRole("heading", { name: /Python Syntax & Indentation/i })).toBeInTheDocument();
-    expect(await screen.findByText(/High-Yield Interview Questions/i)).toBeInTheDocument();
-    expect(screen.getByText(/Persisted/i)).toBeInTheDocument();
-    expect(screen.getByText(/How does Python enforce code blocks without braces\?/i)).toBeInTheDocument();
-    expect(generateSpy).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Python uses indentation whitespace for code blocks\./i)).toBeInTheDocument();
   });
 
-  it("2 & 3: newly generated Question Bank reaches frontend and consumes nested API response", async () => {
-    const fetchSpy = vi.spyOn(questionBankService, "generateQuestions").mockResolvedValueOnce(sampleQuestionBank);
-
-    render(
-      <MemoryRouter initialEntries={["/learning/python/python-syntax"]}>
-        <Routes>
-          <Route path="/learning/:tech/:topicSlug" element={<LearningHubPage />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    expect(await screen.findByRole("heading", { name: /Python Syntax & Indentation/i })).toBeInTheDocument();
-    expect(await screen.findByText(/High-Yield Interview Questions \(2 Questions\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/How does Python enforce code blocks without braces\?/i)).toBeInTheDocument();
-    expect(screen.getByText(/Through indentation whitespace/i)).toBeInTheDocument();
-
-    fetchSpy.mockRestore();
-  });
-
-  it("5 & 6 & 7: answer selection, submission, and score/explanation feedback work", async () => {
-    vi.spyOn(questionBankService, "generateQuestions").mockResolvedValueOnce(sampleQuestionBank);
-
-    render(
-      <MemoryRouter initialEntries={["/learning/python/python-syntax"]}>
-        <Routes>
-          <Route path="/learning/:tech/:topicSlug" element={<LearningHubPage />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    expect(await screen.findByText(/How does Python enforce code blocks without braces\?/i)).toBeInTheDocument();
-
-    // 5. Select correct answer option button
-    const correctOption = screen.getByRole("button", { name: /Through indentation whitespace/i });
-    fireEvent.click(correctOption);
-
-    // 6. Submit answer via Check Answer button
-    const submitBtn = screen.getByRole("button", { name: /^Check Answer$/i });
-    fireEvent.click(submitBtn);
-
-    // 7. Verify score/explanation feedback
-    expect(await screen.findByText(/Correct!/i)).toBeInTheDocument();
-    expect(screen.getByText(/Python uses consistent indentation to delimit structural code blocks/i)).toBeInTheDocument();
-  });
-
-  it("8 & 9: reopening the same session reuses the bank without generating duplicates", async () => {
-    const persistedBank = { ...sampleQuestionBank, reused: true };
-      vi.spyOn(questionBankService, "generateQuestions").mockResolvedValue(persistedBank);
-
-    const { unmount } = render(
-      <MemoryRouter initialEntries={["/learning/python/python-syntax"]}>
-        <Routes>
-          <Route path="/learning/:tech/:topicSlug" element={<LearningHubPage />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    expect(await screen.findByText(/High-Yield Interview Questions/i)).toBeInTheDocument();
-    unmount();
-
-    // Reopen the same topic
-    render(
-      <MemoryRouter initialEntries={["/learning/python/python-syntax"]}>
-        <Routes>
-          <Route path="/learning/:tech/:topicSlug" element={<LearningHubPage />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    expect(await screen.findByText(/High-Yield Interview Questions/i)).toBeInTheDocument();
-    expect(screen.getByText(/Persisted/i)).toBeInTheDocument();
-  });
-
-  it("10: AI provider failure does not create fake questions and preserves lesson usability", async () => {
-    vi.spyOn(questionBankService, "generateQuestions").mockRejectedValueOnce(
-      new Error("The AI provider account has reached its quota or billing limit.")
-    );
-
-    render(
-      <MemoryRouter initialEntries={["/learning/python/python-syntax"]}>
-        <Routes>
-          <Route path="/learning/:tech/:topicSlug" element={<LearningHubPage />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    // The lesson itself remains completely usable
-    expect(await screen.findByRole("heading", { name: /Python Syntax & Indentation/i })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /Concept & Architecture/i })).toBeInTheDocument();
-
-    // Honest unavailable message shown, no fake questions fabricated
-    expect(await screen.findByText(/Interview questions currently unavailable/i)).toBeInTheDocument();
-    expect(screen.queryByText(/How does Python enforce code blocks without braces/i)).toBeNull();
-  });
-
-  it("11: unsupported/empty topic does not receive fabricated or unrelated questions", async () => {
+  it("empty topic hub does not fire Question Bank generation automatically", async () => {
     const generateSpy = vi.spyOn(questionBankService, "generateQuestions");
 
     render(
@@ -188,12 +85,11 @@ describe("Learning Hub - Question Bank End-to-End Integration", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByRole("heading", { name: "Learning" })).toBeInTheDocument();
-    // On the main hub where no topic is active, no question bank generation is fired
+    expect(await screen.findByRole("heading", { name: /Ask anything\. Learn anything\. Practise anything\./i })).toBeInTheDocument();
     expect(generateSpy).not.toHaveBeenCalled();
   });
 
-  it("12: user/session ownership is enforced in fetchTopicQuestionBank service", async () => {
+  it("user/session ownership is enforced in fetchTopicQuestionBank service", async () => {
     const generateSpy = vi.spyOn(questionBankService, "generateQuestions").mockResolvedValueOnce(sampleQuestionBank);
 
     await fetchTopicQuestionBank({
@@ -212,66 +108,6 @@ describe("Learning Hub - Question Bank End-to-End Integration", () => {
         count: 5,
       })
     );
-  });
-
-  it("13: empty Question Bank is handled safely without crashing", async () => {
-    vi.spyOn(questionBankService, "generateQuestions").mockResolvedValueOnce({
-      ...sampleQuestionBank,
-      questions: [],
-    });
-
-    render(
-      <MemoryRouter initialEntries={["/learning/python/python-syntax"]}>
-        <Routes>
-          <Route path="/learning/:tech/:topicSlug" element={<LearningHubPage />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    expect(await screen.findByRole("heading", { name: /Python Syntax & Indentation/i })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /Concept & Architecture/i })).toBeInTheDocument();
-  });
-
-  it("renders Question Bank in Dynamic Topic Learning Room as well", async () => {
-    const dynamicBank = {
-      role: "Generative AI",
-      category: "Technical Roles",
-      difficulty: "mixed",
-      count: 1,
-      topics: ["LangGraph: Cyclical Multi-Agent StateGraphs"],
-      sessionId: "qb-dyn-1",
-      reused: false,
-      questions: [
-        {
-          id: "qb-dyn-q1",
-          question: "Why does LangGraph use cyclic graphs instead of traditional DAGs?",
-          type: "mcq",
-          options: [
-            "To enable iterative self-correction loops",
-            "Because DAGs cannot run Python code",
-            "To eliminate memory usage",
-            "Only for graphical UI rendering",
-          ],
-          correctAnswer: 0,
-          explanation: "Cycles allow agents to inspect errors and re-attempt generation until passing criteria.",
-          difficulty: "Hard",
-          topic: "LangGraph",
-        },
-      ],
-    };
-
-    vi.spyOn(questionBankService, "generateQuestions").mockResolvedValueOnce(dynamicBank);
-
-    render(
-      <MemoryRouter initialEntries={["/learning/topic/langgraph"]}>
-        <Routes>
-          <Route path="/learning/topic/:slug" element={<LearningHubPage />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    expect((await screen.findAllByText(/LangGraph: Cyclical Multi-Agent StateGraphs/i)).length).toBeGreaterThanOrEqual(1);
-    expect(await screen.findByText(/Why does LangGraph use cyclic graphs instead of traditional DAGs\?/i)).toBeInTheDocument();
   });
 
   describe("First-Class Learning Hub Question Bank Navigation & Experience", () => {

@@ -44,13 +44,26 @@ const learningSessionSchema = new mongoose.Schema(
       type: [
         {
           role: { type: String, enum: ["user", "assistant"], required: true },
-          content: { type: String, required: true, maxlength: 12000 },
-          kind: { type: String, enum: ["message", "quiz", "exercise"], default: "message" },
+          content: { type: String, required: true, maxlength: 24000 },
+          kind: {
+            type: String,
+            enum: ["message", "lesson", "diagram", "quiz", "exercise"],
+            default: "message",
+          },
+          metadata: { type: mongoose.Schema.Types.Mixed, default: null },
           createdAt: { type: Date, default: Date.now },
         },
       ],
       default: [],
     },
+    studioHubMode: { type: Boolean, default: false, index: true },
+    evidenceStage: {
+      type: String,
+      enum: ["none", "opened", "studied", "exercise_attempted", "assessment_completed", "knowledge_demonstrated"],
+      default: "none",
+    },
+    activeActivity: { type: mongoose.Schema.Types.Mixed, default: null },
+    activityHistory: { type: [mongoose.Schema.Types.Mixed], default: [] },
     courseContext: { type: mongoose.Schema.Types.Mixed, default: null },
     structuredType: { type: String, enum: ["course", "path"], default: undefined, index: true },
     catalogId: { type: String, default: null, index: true },

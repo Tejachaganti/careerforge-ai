@@ -5,6 +5,7 @@ import api, { clearApiCache } from "../services/api";
 import navigationService from "../services/navigation.service";
 import notificationService from "../services/notification.service";
 import learningService from "../services/learning.service";
+import learningHubService from "../services/learningHub.service";
 import { AuthProvider } from "../context/AuthContext";
 import { NotificationDropdown } from "../components/common/NotificationDropdown";
 import { MainLayout } from "../layouts/MainLayout";
@@ -175,15 +176,15 @@ describe("Browser QA Defect Regression Suite", () => {
       expect(allDiffBtn.className).toContain("whitespace-nowrap");
     });
 
-    it("LearningHubPage header search and Universal Commander wrap within mobile 320px card", async () => {
-      vi.spyOn(learningService, "getContext").mockResolvedValue({
-        targetRole: "Full Stack Developer",
-        currentProgress: 20,
-        activeSkill: "javascript",
-        skillGap: { gaps: ["react"] },
-        learningPlan: [{ skill: "react", status: "in_progress", progress: 20 }],
+    it("LearningHubPage prompt input and navigation tabs wrap cleanly on mobile", async () => {
+      vi.spyOn(learningHubService, "getOverview").mockResolvedValue({
+        recentConversations: [],
+        recentTopics: [],
+        libraryStats: { totalSaved: 0, favoritesCount: 0, collectionsCount: 0, recentSaved: [] },
+        intelligence: { openedCount: 0, studiedCount: 0, exercisesAttemptedCount: 0, demonstratedCount: 0 },
+        suggestedTopics: [],
       });
-      vi.spyOn(learningService, "getSkillProgress").mockResolvedValue({ skills: [] });
+      vi.spyOn(learningService, "getTutorConversations").mockResolvedValue([]);
 
       render(
         <MemoryRouter initialEntries={["/learning"]}>
@@ -193,16 +194,15 @@ describe("Browser QA Defect Regression Suite", () => {
         </MemoryRouter>
       );
 
-      const searchInput = await screen.findByPlaceholderText(/Search courses & topics/i);
-      expect(searchInput.className).toContain("w-full");
-      expect(searchInput.className).toContain("min-w-0");
-      expect(searchInput.className).toContain("sm:w-72");
+      const promptInput = await screen.findByLabelText(/Ask AI Learning Studio anything/i);
+      expect(promptInput.className).toContain("min-w-0");
 
-      const commanderBtn = screen.getByRole("button", { name: /Universal Commander/i });
-      expect(commanderBtn.className).not.toContain("hidden");
-      expect(commanderBtn.className).toContain("w-full");
-      expect(commanderBtn.className).toContain("sm:w-auto");
-      expect(commanderBtn.parentElement.className).toContain("flex-wrap");
+      const nav = screen.getByRole("navigation", { name: /Learning Hub sections/i });
+      expect(nav.className).toContain("flex-wrap");
+
+      const newSessionBtn = screen.getByRole("button", { name: /New Studio Session/i });
+      expect(newSessionBtn.className).toContain("w-full");
+      expect(newSessionBtn.className).toContain("sm:w-auto");
     });
   });
 });

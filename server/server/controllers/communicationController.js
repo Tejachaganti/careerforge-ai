@@ -37,7 +37,13 @@ const respond = (res, error) => {
 const createSession = async (req, res) => {
   try {
     const userId = req.user?._id || req.user?.id || req.user;
-    const { mode = "casual", targetRole } = req.body || {};
+    const {
+      mode = "casual",
+      scenarioId = "",
+      supportLanguage = "te",
+      difficultyLevel = "beginner",
+      targetRole,
+    } = req.body || {};
 
     let resolvedRole = typeof targetRole === "string" ? targetRole.trim() : "";
     let careerContext = null;
@@ -59,6 +65,9 @@ const createSession = async (req, res) => {
     const session = await communicationService.createSession({
       userId,
       mode,
+      scenarioId,
+      supportLanguage,
+      difficultyLevel,
       targetRole: resolvedRole,
       careerGoal: careerContext?.careerGoal || "",
       skills: careerContext?.skills || [],
@@ -113,7 +122,13 @@ const submitTurn = async (req, res) => {
     const userId = req.user?._id || req.user?.id || req.user;
     const sessionId = req.params.id || req.body?.sessionId;
     const message = req.body?.message || req.body?.text;
-    const mode = req.body?.mode;
+    const {
+      mode,
+      scenarioId,
+      supportLanguage,
+      inputMode,
+      difficultyLevel,
+    } = req.body || {};
 
     if (req.params.id) {
       await communicationService.getSession(userId, req.params.id);
@@ -125,6 +140,10 @@ const submitTurn = async (req, res) => {
       message,
       conversation: req.body?.conversation || [],
       mode,
+      scenarioId,
+      supportLanguage,
+      inputMode,
+      difficultyLevel,
     });
 
     return res.status(200).json({
@@ -186,9 +205,33 @@ const conversation = async (req, res) => {
       message: req.body?.message || req.body?.text,
       conversation: req.body?.conversation || [],
       mode: req.body?.mode || "casual",
+      scenarioId: req.body?.scenarioId,
+      supportLanguage: req.body?.supportLanguage,
+      inputMode: req.body?.inputMode,
+      difficultyLevel: req.body?.difficultyLevel,
     });
 
     return res.status(200).json(result);
+  } catch (error) {
+    return respond(res, error);
+  }
+};
+
+const translateText = async (req, res) => {
+  try {
+    const { text, toLanguage = "te", fromLanguage = "auto" } = req.body || {};
+    const translated = await communicationService.translateText({
+      text,
+      toLanguage,
+      fromLanguage,
+    });
+
+    return res.status(200).json({
+      success: true,
+      translatedText: translated.translatedText,
+      toLanguage: translated.toLanguage,
+      source: translated.source,
+    });
   } catch (error) {
     return respond(res, error);
   }
@@ -290,6 +333,7 @@ module.exports = {
   completeSession,
   history,
   conversation,
+  translateText,
   getPerformance,
   pronunciation,
   upload,

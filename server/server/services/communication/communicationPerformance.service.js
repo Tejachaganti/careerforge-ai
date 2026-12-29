@@ -19,9 +19,14 @@ class CommunicationPerformanceService {
         available: false,
         score: null,
         sessions: 0,
+        completedSessions: 0,
         averageFluency: null,
         averageGrammar: null,
         averageVocabulary: null,
+        averageSentenceConstruction: null,
+        vocabularyCount: 0,
+        voiceSessionsCount: 0,
+        speakingFluencyAvailable: false,
         averageClarity: null,
         averageConfidence: null,
         trend: null,
@@ -79,6 +84,29 @@ class CommunicationPerformanceService {
       }
 
       const validAttempts = attempts.filter((a) => typeof a.averageOverall === "number");
+      const completedAttempts = attempts.filter((a) => a.status === "completed");
+      const voiceAttempts = attempts.filter((a) => Boolean(a.hasVoiceEvidence));
+      const vocabSet = new Set();
+      let sentenceScores = [];
+      for (const att of attempts) {
+        if (typeof att.averageSentenceConstruction === "number") {
+          sentenceScores.push(att.averageSentenceConstruction);
+        }
+        for (const t of att.turns || []) {
+          if (Array.isArray(t?.vocabularyLearned)) {
+            t.vocabularyLearned.forEach((v) => v && vocabSet.add(String(v).trim()));
+          } else if (Array.isArray(t?.vocabularyFeedback)) {
+            t.vocabularyFeedback.forEach((v) => v && vocabSet.add(String(v).trim()));
+          }
+          if (typeof t?.sentenceConstructionScore === "number") {
+            sentenceScores.push(t.sentenceConstructionScore);
+          }
+        }
+      }
+      const avgSentenceConstruction =
+        sentenceScores.length > 0
+          ? Math.round(sentenceScores.reduce((s, n) => s + n, 0) / sentenceScores.length)
+          : null;
 
       // Honest handling: when fewer than 2 completed sessions exist, do not fabricate longitudinal trends
       if (!validAttempts || validAttempts.length < 2) {
@@ -89,16 +117,21 @@ class CommunicationPerformanceService {
           averageOverall: single?.averageOverall ?? null,
           sessions: attempts.length,
           totalSessions: attempts.length,
+          completedSessions: completedAttempts.length,
           averageFluency: single?.averageFluency ?? null,
           averageGrammar: single?.averageGrammar ?? null,
           averageVocabulary: single?.averageVocabulary ?? null,
+          averageSentenceConstruction: avgSentenceConstruction,
+          vocabularyCount: vocabSet.size,
+          voiceSessionsCount: voiceAttempts.length,
+          speakingFluencyAvailable: voiceAttempts.length > 0,
           averageClarity: single?.averageClarity ?? null,
           averageConfidence: single?.averageConfidence ?? null,
           trend: null,
           trendStatus: "insufficient_data",
           trendReason: "Complete at least 2 sessions to establish a communication trend.",
           frequentCorrections: single?.commonMistakes || [],
-          strengths: single?.summary?.strengths || ["Engaging in verbal dialogue"],
+          strengths: single?.summary?.strengths || ["Engaging in English writing/conversation practice"],
           weakAreas: single?.summary?.focusAreas || [],
           history: validAttempts.map((a) => ({
             sessionId: a.sessionId,
@@ -169,11 +202,11 @@ class CommunicationPerformanceService {
 
       if (avgConfidence >= 80) strengths.push("High assertive communication confidence");
 
-      // Longitudinal trend calculation (comparing recent half vs older half)
       let trend = "steady";
       const mid = Math.floor(validAttempts.length / 2);
       const recent = validAttempts.slice(0, mid).reduce((s, a) => s + (a.averageOverall || 70), 0) / mid;
       const older = validAttempts.slice(mid).reduce((s, a) => s + (a.averageOverall || 70), 0) / (validAttempts.length - mid);
+      const improvementDelta = Math.round(recent - older);
 
       if (recent >= older + 4) trend = "improving";
       else if (recent <= older - 4) trend = "declining";
@@ -184,12 +217,18 @@ class CommunicationPerformanceService {
         averageOverall: avgScore,
         sessions: attempts.length,
         totalSessions: attempts.length,
+        completedSessions: completedAttempts.length,
         averageFluency: avgFluency,
         averageGrammar: avgGrammar,
         averageVocabulary: avgVocabulary,
+        averageSentenceConstruction: avgSentenceConstruction,
+        vocabularyCount: vocabSet.size,
+        voiceSessionsCount: voiceAttempts.length,
+        speakingFluencyAvailable: voiceAttempts.length > 0,
         averageClarity: avgClarity,
         averageConfidence: avgConfidence,
         trend,
+        improvementDelta,
         trendStatus: "evaluated",
         frequentCorrections,
         strengths: strengths.length ? strengths : ["Active conversational engagement"],
@@ -213,9 +252,14 @@ class CommunicationPerformanceService {
         available: false,
         score: null,
         sessions: 0,
+        completedSessions: 0,
         averageFluency: null,
         averageGrammar: null,
         averageVocabulary: null,
+        averageSentenceConstruction: null,
+        vocabularyCount: 0,
+        voiceSessionsCount: 0,
+        speakingFluencyAvailable: false,
         averageClarity: null,
         averageConfidence: null,
         trend: null,

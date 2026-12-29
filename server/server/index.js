@@ -48,6 +48,8 @@ const communicationRoutes =
 
 const learningAgentRoutes =
   require("./routes/learningAgentRoutes");
+const learningHubRoutes =
+  require("./routes/learningHubRoutes");
 
 const interviewRoutes =
   require("./routes/interviewRoutes");
@@ -146,6 +148,11 @@ app.use(
 app.use(
   "/api/learning-agent",
   learningAgentRoutes
+)
+
+app.use(
+  "/api/learning-hub",
+  learningHubRoutes
 )
 
 app.use(

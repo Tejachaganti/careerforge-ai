@@ -18,6 +18,7 @@ function safeMessage(message) {
     content: message.content,
     kind: message.kind || "message",
     createdAt: message.createdAt,
+    ...(message.metadata ? { metadata: message.metadata } : {}),
   };
 }
 
@@ -35,6 +36,7 @@ function safeSession(session, includeMessages = true) {
     quizScore: value.quizScore ?? null,
     quiz: (value.quiz || []).map(({ answer, ...question }) => question),
     quizResults: value.quizResults || [],
+    ...(value.evidenceStage ? { evidenceStage: value.evidenceStage } : {}),
     createdAt: value.createdAt || value.startedAt,
     updatedAt: value.updatedAt,
     messages: includeMessages ? (value.conversationMessages || []).map(safeMessage) : undefined,

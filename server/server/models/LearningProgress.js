@@ -127,6 +127,39 @@ practiceCompleted: {
       type: Date,
       default: null,
     },
+
+    evidenceStage: {
+      type: String,
+      enum: ["none", "opened", "studied", "exercise_attempted", "assessment_completed", "knowledge_demonstrated"],
+      default: "none",
+    },
+
+    lessonsOpened: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+
+    exercisesAttempted: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+
+    weakConcepts: {
+      type: [String],
+      default: [],
+    },
+
+    recurringMistakes: {
+      type: [String],
+      default: [],
+    },
+
+    revisionNeeded: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     _id: false,

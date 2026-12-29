@@ -48,6 +48,7 @@ import {
 } from "../services/interviewStrategy";
 import LearningHubPage from "../pages/LearningHubPage";
 import learningService from "../services/learning.service";
+import learningHubService from "../services/learningHub.service";
 import {
   getSkillCategory,
   deriveRecommendations,
@@ -1576,63 +1577,32 @@ describe("Frontend Automated Test Suite — CareerForge AI", () => {
     });
 
     describe("Learning Page UI & Workspace Experience", () => {
-      const mockContext = {
-        targetRole: "Full Stack Software Engineer",
-        candidate: {
-          skills: ["HTML", "CSS"],
-        },
-        progress: {
-          overallProgress: 40,
-          completedSkills: 2,
-          totalSkills: 4,
-          totalLearningHours: 24,
-        },
-        nextAction: {
-          skill: "React",
-          priority: "HIGH",
-          reason: "React is part of your target Full Stack Developer skill set.",
-          estimatedHours: 18,
-        },
-        learningPlan: [
-          {
-            rank: 1,
-            skill: "React",
-            priority: "HIGH",
-            level: "Intermediate",
-            estimatedHours: 18,
-            goal: "Master modern React component architecture and state management.",
-            topics: ["Hooks", "Virtual DOM", "Context API"],
+      it("renders AI-first Learning Hub homepage with prompt, suggested topics, Digital Library shortcut, and Learning Intelligence", async () => {
+        vi.spyOn(learningHubService, "getOverview").mockResolvedValue({
+          recentConversations: [
+            {
+              sessionId: "tutor-react-1",
+              topic: "React Hooks",
+              level: "intermediate",
+              evidenceStage: "studied",
+              messageCount: 3,
+              preview: "Understanding useEffect dependencies",
+            },
+          ],
+          recentTopics: [{ skill: "React", stage: "studied", quizScore: null }],
+          libraryStats: { totalSaved: 2, favoritesCount: 1, collectionsCount: 1, recentSaved: [] },
+          intelligence: {
+            openedCount: 0,
+            studiedCount: 1,
+            exercisesAttemptedCount: 0,
+            demonstratedCount: 0,
+            hasDemonstratedMastery: false,
+            evidenceNotice: "Opening or reading lessons logs study activity only. Complete quizzes or exercises to demonstrate mastery.",
+            recommendations: [],
           },
-          {
-            rank: 2,
-            skill: "Node.js",
-            priority: "HIGH",
-            level: "Intermediate",
-            estimatedHours: 16,
-            goal: "Build scalable asynchronous REST APIs and backend microservices.",
-            topics: ["Express", "Event Loop", "Middleware"],
-          },
-        ],
-        resources: [
-          {
-            skill: "React",
-            resources: [
-              {
-                id: "res-1",
-                title: "Official React Documentation",
-                type: "documentation",
-                provider: "React Team",
-                url: "https://react.dev",
-                recommended: true,
-                description: "The official guide and interactive documentation for React.",
-              },
-            ],
-          },
-        ],
-      };
-
-      it("renders PageHeader, Command Overview cards, Continue Learning hero, and paths", async () => {
-        vi.spyOn(learningService, "getContext").mockResolvedValue(mockContext);
+          suggestedTopics: [{ label: "React Hooks", prompt: "Teach me React hooks with practical examples" }],
+        });
+        vi.spyOn(learningService, "getTutorConversations").mockResolvedValue([]);
 
         render(
           <MemoryRouter>
@@ -1640,48 +1610,44 @@ describe("Frontend Automated Test Suite — CareerForge AI", () => {
           </MemoryRouter>
         );
 
-        // Header
-        expect(await screen.findByRole("heading", { name: "Learning" })).toBeInTheDocument();
-        expect(screen.getByText("Learn the skills that move your career forward.")).toBeInTheDocument();
-        expect(screen.getByText("Target Role: Full Stack Software Engineer")).toBeInTheDocument();
-
-        // Continue Learning hero & paths
-        expect(screen.getByText("Continue Learning")).toBeInTheDocument();
-        expect(screen.getAllByRole("button", { name: /Courses/i }).length).toBeGreaterThan(0);
-        expect(screen.getAllByRole("button", { name: /Learning Paths/i }).length).toBeGreaterThan(0);
+        expect(await screen.findByRole("heading", { name: /Ask anything\. Learn anything\. Practise anything\./i })).toBeInTheDocument();
+        expect(screen.getByText(/Recent Learning Conversations/i)).toBeInTheDocument();
+        expect(await screen.findByText("React Hooks")).toBeInTheDocument();
+        expect(screen.getByText(/Personal Digital Library/i)).toBeInTheDocument();
+        expect(screen.getByText(/Personal Learning Intelligence/i)).toBeInTheDocument();
       });
 
-      it("launches Interactive Lesson Room, advances through steps, and grades quiz", async () => {
-        vi.spyOn(learningService, "getContext").mockResolvedValue(mockContext);
+      it("launches AI Learning Studio from prompt, runs Knowledge Check quiz, and evaluates evidence", async () => {
+        vi.spyOn(learningHubService, "getOverview").mockResolvedValue({
+          recentConversations: [],
+          recentTopics: [],
+          libraryStats: { totalSaved: 0, favoritesCount: 0, collectionsCount: 0, recentSaved: [] },
+          intelligence: { openedCount: 0, studiedCount: 0, exercisesAttemptedCount: 0, demonstratedCount: 0 },
+          suggestedTopics: [{ label: "React Hooks", prompt: "Teach me React hooks with practical examples" }],
+        });
+        vi.spyOn(learningService, "getTutorConversations").mockResolvedValue([]);
 
-        const mockSession = {
+        vi.spyOn(learningHubService, "askStudio").mockResolvedValue({
           sessionId: "sess-learn-react-101",
-          skill: "React",
-          level: "Intermediate",
-          title: "Mastering Modern React: Hooks and Architecture",
-          objective: "Understand React components, state, and reconciliation.",
-          explanation: "React builds user interfaces through a declarative component model.",
-          beginnerExplanation: "Think of React like an auto-updating blueprint.",
-          keyConcepts: [
-            "Declarative UI model",
-            "Virtual DOM reconciliation",
-            "useState immutability",
-            "useEffect cleanup",
-            "Custom reusable hooks",
-          ],
-          examples: [
-            {
-              title: "Stateful Counter",
-              explanation: "Demonstrates stateful updates.",
-              code: "const [c, setC] = useState(0);",
+          topic: "React Hooks",
+          level: "intermediate",
+          message: {
+            role: "assistant",
+            kind: "lesson",
+            content: "### React Hooks Deep Dive\n\nReact state must never be mutated directly because shallow equality checks depend on new references.",
+            metadata: {
+              responseType: "lesson",
+              externalResources: [],
+              followUpSuggestions: ["Show custom hook example"],
             },
-          ],
-          practicalTask: {
-            title: "Build a Debounced Search Input",
-            description: "Implement debounced search with useEffect cleanup.",
-            expectedOutcome: "Clean modular React component.",
           },
-          quiz: [
+        });
+
+        vi.spyOn(learningHubService, "generateActivity").mockResolvedValue({
+          activityId: "act-react-1",
+          activityType: "quiz",
+          topic: "React Hooks",
+          questions: [
             {
               question: "Why must React state never be mutated directly?",
               options: [
@@ -1690,29 +1656,29 @@ describe("Frontend Automated Test Suite — CareerForge AI", () => {
                 "React only allows mutations in class components",
                 "State objects are always frozen",
               ],
+            },
+          ],
+        });
+
+        const submitSpy = vi.spyOn(learningHubService, "submitActivity").mockResolvedValue({
+          evaluated: true,
+          activityType: "quiz",
+          topic: "React Hooks",
+          score: 100,
+          correctCount: 1,
+          total: 1,
+          demonstrated: true,
+          feedback: "Strong work — you demonstrated understanding of React Hooks (100%).",
+          results: [
+            {
+              questionIndex: 0,
+              question: "Why must React state never be mutated directly?",
+              submittedAnswer: "Direct mutation skips shallow equality checks and prevents components from re-rendering",
+              correctAnswer: "Direct mutation skips shallow equality checks and prevents components from re-rendering",
+              correct: true,
               explanation: "React relies on reference equality checks to detect changes.",
             },
           ],
-        };
-
-        vi.spyOn(learningService, "startSession").mockResolvedValue(mockSession);
-        const evaluateSpy = vi.spyOn(learningService, "evaluateSession").mockResolvedValue({
-          evaluation: {
-            score: 100,
-            correct: 1,
-            total: 1,
-            mastery: "mastered",
-            results: [
-              {
-                questionIndex: 0,
-                question: "Why must React state never be mutated directly?",
-                submittedAnswer: "Direct mutation skips shallow equality checks and prevents components from re-rendering",
-                correctAnswer: "Direct mutation skips shallow equality checks and prevents components from re-rendering",
-                correct: true,
-                explanation: "React relies on reference equality checks to detect changes.",
-              },
-            ],
-          },
         });
 
         render(
@@ -1721,68 +1687,40 @@ describe("Frontend Automated Test Suite — CareerForge AI", () => {
           </MemoryRouter>
         );
 
-        // Click "Start Lesson" on hero
-        const startLessonBtn = await screen.findByRole("button", { name: /Start Lesson/i });
-        fireEvent.click(startLessonBtn);
+        const promptInput = await screen.findByLabelText(/Ask AI Learning Studio anything/i);
+        fireEvent.change(promptInput, { target: { value: "Teach me React hooks with practical examples" } });
+        fireEvent.click(screen.getByRole("button", { name: /Start Learning/i }));
 
-        // 1. Enters Lesson Room: Step 1 Concept & Fundamentals
-        expect(await screen.findByText("Mastering Modern React: Hooks and Architecture")).toBeInTheDocument();
-        expect(screen.getByText(/Declarative UI model/i)).toBeInTheDocument();
-        expect(screen.getByText(/Plain English Intuition/i)).toBeInTheDocument();
+        expect(await screen.findByText(/React Hooks Deep Dive/i)).toBeInTheDocument();
 
-        // Advance to Step 2: In-Depth & Examples
-        fireEvent.click(screen.getByRole("button", { name: /Continue to Deep Dive & Examples/i }));
-        expect(await screen.findByText(/Real-World Production Scenarios & Examples/i)).toBeInTheDocument();
-        expect(screen.getByText("Stateful Counter")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: /Knowledge Check/i }));
+        expect(await screen.findByText(/Why must React state never be mutated directly\?/i)).toBeInTheDocument();
 
-        // Advance to Step 3: Practical Task
-        fireEvent.click(screen.getByRole("button", { name: /Next: Practical Task/i }));
-        expect(await screen.findByText(/Build a Debounced Search Input/i)).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /Open in Practice Arena/i })).toBeInTheDocument();
-
-        // Advance to Step 4: Knowledge Check Quiz
-        fireEvent.click(screen.getByRole("button", { name: /Take Knowledge Check Quiz/i }));
-        expect(await screen.findByText(/React Comprehension Quiz/i)).toBeInTheDocument();
-        expect(screen.getByText(/Why must React state never be mutated directly\?/i)).toBeInTheDocument();
-
-        // Select the option
         const optionRadio = screen.getByLabelText(/Direct mutation skips shallow equality checks/i);
         fireEvent.click(optionRadio);
+        fireEvent.click(screen.getByRole("button", { name: /Submit Knowledge Check/i }));
 
-        // Submit & Grade Quiz
-        const submitQuizBtn = screen.getByRole("button", { name: /Submit & Grade Quiz/i });
-        fireEvent.click(submitQuizBtn);
-
-        // 5. Completion & Review
         await waitFor(() => {
-          expect(evaluateSpy).toHaveBeenCalledWith({
-            sessionId: "sess-learn-react-101",
-            answers: [
-              {
-                questionIndex: 0,
-                selectedOption: "Direct mutation skips shallow equality checks and prevents components from re-rendering",
-                answer: "Direct mutation skips shallow equality checks and prevents components from re-rendering",
-              },
-            ],
-          });
+          expect(submitSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+              sessionId: "sess-learn-react-101",
+              activityType: "quiz",
+            })
+          );
         });
 
-        expect(await screen.findByText(/React Knowledge Verified/i)).toBeInTheDocument();
-        expect(screen.getByText("100%")).toBeInTheDocument();
-        expect(screen.getByText("MASTERED")).toBeInTheDocument();
-
-        // Return to overview
-        fireEvent.click(screen.getByRole("button", { name: /Return to Workspace/i }));
-        expect(await screen.findByRole("heading", { name: "Learning" })).toBeInTheDocument();
+        expect(await screen.findByText(/Knowledge Demonstrated/i)).toBeInTheDocument();
       });
 
-      it("renders empty state when user has no configured learning plan", async () => {
-        vi.spyOn(learningService, "getContext").mockResolvedValue({
-          targetRole: null,
-          progress: {},
-          learningPlan: [],
-          nextAction: null,
+      it("renders honest empty state when user has no prior learning conversations or saved items", async () => {
+        vi.spyOn(learningHubService, "getOverview").mockResolvedValue({
+          recentConversations: [],
+          recentTopics: [],
+          libraryStats: { totalSaved: 0, favoritesCount: 0, collectionsCount: 0, recentSaved: [] },
+          intelligence: { openedCount: 0, studiedCount: 0, exercisesAttemptedCount: 0, demonstratedCount: 0 },
+          suggestedTopics: [{ label: "Python", prompt: "Teach me Python from the basics" }],
         });
+        vi.spyOn(learningService, "getTutorConversations").mockResolvedValue([]);
 
         render(
           <MemoryRouter>
@@ -1790,12 +1728,12 @@ describe("Frontend Automated Test Suite — CareerForge AI", () => {
           </MemoryRouter>
         );
 
-        expect(await screen.findByText("No active learning plan generated yet")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /Configure Target Role in Profile/i })).toBeInTheDocument();
+        expect(await screen.findByText(/No learning conversations yet/i)).toBeInTheDocument();
       });
 
-      it("renders error alert with retry button when API fails", async () => {
-        vi.spyOn(learningService, "getContext").mockRejectedValue(new Error("Database connection timed out"));
+      it("renders error alert with retry button when overview API fails", async () => {
+        vi.spyOn(learningHubService, "getOverview").mockRejectedValue(new Error("Database connection timed out"));
+        vi.spyOn(learningService, "getTutorConversations").mockResolvedValue([]);
 
         render(
           <MemoryRouter>
@@ -1803,9 +1741,8 @@ describe("Frontend Automated Test Suite — CareerForge AI", () => {
           </MemoryRouter>
         );
 
-        expect(await screen.findByText("Unable to Load Learning Workspace")).toBeInTheDocument();
-        expect(screen.getByText(/Database connection timed out/i)).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /Retry Connection/i })).toBeInTheDocument();
+        expect(await screen.findByText(/Database connection timed out/i)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /Retry/i })).toBeInTheDocument();
       });
     });
   });
@@ -5158,7 +5095,13 @@ describe("Frontend Automated Test Suite — CareerForge AI", () => {
       });
 
       it("defines 10 realistic conversation scenarios mapped to backend practice modes", () => {
-        expect(CONVERSATION_SCENARIOS.length).toBe(10);
+        expect(CONVERSATION_SCENARIOS.length).toBeGreaterThanOrEqual(13);
+        const introductions = CONVERSATION_SCENARIOS.find((s) => s.id === "introductions");
+        const dailyRoutine = CONVERSATION_SCENARIOS.find((s) => s.id === "daily_routine");
+        const professionalDiscussion = CONVERSATION_SCENARIOS.find((s) => s.id === "professional_discussion");
+        expect(introductions).toBeDefined();
+        expect(dailyRoutine).toBeDefined();
+        expect(professionalDiscussion).toBeDefined();
         const daily = CONVERSATION_SCENARIOS.find((s) => s.id === "daily");
         expect(daily.label).toBe("Daily Conversation");
         expect(daily.mode).toBe("casual");

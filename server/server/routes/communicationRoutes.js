@@ -14,6 +14,9 @@ router.post("/session/:id/complete", controller.completeSession);
 router.get("/history", controller.history);
 router.get("/performance", controller.getPerformance);
 
+// Translation route (dedicated bilingual tutor translation without career-agent routing)
+router.post("/translate", controller.translateText);
+
 // Backwards-compatible routes
 router.post("/conversation", controller.conversation);
 router.post("/message", controller.conversation);

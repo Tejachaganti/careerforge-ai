@@ -2,6 +2,19 @@
 
 const mongoose = require("mongoose");
 
+const correctionDetailSchema = new mongoose.Schema(
+  {
+    originalPhrase: { type: String, default: "" },
+    correctedPhrase: { type: String, default: "" },
+    category: { type: String, default: "grammar" },
+    whyIncorrect: { type: String, default: "" },
+    grammarExplanation: { type: String, default: "" },
+    example: { type: String, default: "" },
+    explanationTranslation: { type: String, default: "" },
+  },
+  { _id: false }
+);
+
 const turnSchema = new mongoose.Schema(
   {
     role: {
@@ -13,9 +26,54 @@ const turnSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    translation: {
+      type: String,
+      default: "",
+    },
     correctedSentence: {
       type: String,
       default: "",
+    },
+    correctedSentenceTranslation: {
+      type: String,
+      default: "",
+    },
+    naturalAlternativeTranslation: {
+      type: String,
+      default: "",
+    },
+    corrections: {
+      type: [correctionDetailSchema],
+      default: [],
+    },
+    nextQuestion: {
+      type: String,
+      default: "",
+    },
+    nextQuestionTranslation: {
+      type: String,
+      default: "",
+    },
+    learningTip: {
+      type: String,
+      default: "",
+    },
+    learningTipTranslation: {
+      type: String,
+      default: "",
+    },
+    inputMode: {
+      type: String,
+      enum: ["text", "voice"],
+      default: "text",
+    },
+    sentenceConstructionScore: {
+      type: Number,
+      default: null,
+    },
+    vocabularyLearned: {
+      type: [String],
+      default: [],
     },
     grammarFeedback: {
       type: [String],
@@ -127,6 +185,27 @@ const communicationAttemptSchema = new mongoose.Schema(
       enum: ["casual", "workplace", "meetings", "team", "networking", "interview"],
       default: "casual",
       index: true,
+    },
+    scenarioId: {
+      type: String,
+      default: "daily",
+    },
+    supportLanguage: {
+      type: String,
+      default: "te",
+    },
+    difficultyLevel: {
+      type: String,
+      enum: ["beginner", "intermediate", "advanced"],
+      default: "beginner",
+    },
+    hasVoiceEvidence: {
+      type: Boolean,
+      default: false,
+    },
+    averageSentenceConstruction: {
+      type: Number,
+      default: null,
     },
     scenario: {
       type: String,

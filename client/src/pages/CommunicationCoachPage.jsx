@@ -4,7 +4,6 @@ import {
   FiMicOff,
   FiSend,
   FiVolume2,
-  FiCheckCircle,
   FiAlertCircle,
   FiRefreshCw,
   FiGlobe,
@@ -12,6 +11,7 @@ import {
   FiCheck,
   FiHelpCircle,
   FiActivity,
+  FiTrendingUp,
 } from "react-icons/fi"
 import api from "../services/api"
 import communicationService, {
@@ -19,13 +19,25 @@ import communicationService, {
   CONVERSATION_SCENARIOS,
 } from "../services/communication.service"
 import PageHeader from "../components/ui/PageHeader"
+import TutorFeedbackCard from "../components/communication/TutorFeedbackCard"
 import { Button, Card, Badge } from "../components/ui/DesignSystem"
+
+const INTERNAL_LEAK_RE =
+  /General Career Assistant|No domain-specific trigger matched|routing safely to general career assistant|Target Role:\s*Not specified|Verified Skills:\s*None recorded/i
+
+function cleanLeakText(value, fallback = "") {
+  const txt = typeof value === "string" ? value.trim() : ""
+  if (!txt || INTERNAL_LEAK_RE.test(txt)) return fallback
+  return txt
+}
 
 export default function CommunicationCoachPage() {
   // Language configuration
   const [practiceLang, setPracticeLang] = useState(SUPPORTED_LANGUAGES[0]) // English
   const [supportLang, setSupportLang] = useState(SUPPORTED_LANGUAGES[1]) // Telugu default
+  const [showTranslations, setShowTranslations] = useState(true)
   const [selectedScenario, setSelectedScenario] = useState(CONVERSATION_SCENARIOS[0]) // Daily Conversation
+  const [difficultyLevel, setDifficultyLevel] = useState("beginner")
 
   // Session & Conversation state
   const [activeSession, setActiveSession] = useState(null)
@@ -34,12 +46,15 @@ export default function CommunicationCoachPage() {
       id: "turn-0",
       role: "assistant",
       content: CONVERSATION_SCENARIOS[0].defaultPrompt,
+      translation: CONVERSATION_SCENARIOS[0].defaultPromptTe || "",
       timestamp: new Date().toISOString(),
     },
   ])
   const [inputText, setInputText] = useState("")
   const [isProcessing, setIsProcessing] = useState(true)
   const [errorMsg, setErrorMsg] = useState(null)
+  const [hasUsedVoice, setHasUsedVoice] = useState(false)
+  const [performanceData, setPerformanceData] = useState(null)
 
   // Voice Response (TTS) toggle
   const [voiceResponseEnabled, setVoiceResponseEnabled] = useState(false)
@@ -76,7 +91,9 @@ export default function CommunicationCoachPage() {
 
   // Auto-scroll chat
   const scrollToBottom = () => {
-    chatBottomRef.current?.scrollIntoView({ behavior: "smooth" })
+    if (typeof chatBottomRef.current?.scrollIntoView === "function") {
+      chatBottomRef.current.scrollIntoView({ behavior: "smooth" })
+    }
   }
 
   useEffect(() => {
@@ -102,7 +119,8 @@ export default function CommunicationCoachPage() {
           setInterimTranscript("")
           setIsListening(false)
           if (finalTranscript) {
-            sendMessageRef.current?.(finalTranscript)
+            setHasUsedVoice(true)
+            sendMessageRef.current?.(finalTranscript, { fromVoice: true })
           }
         } else {
           currentInterim += event.results[i][0].transcript
@@ -173,23 +191,41 @@ export default function CommunicationCoachPage() {
 
         const session = await communicationService.createSession({
           mode: scenario.mode,
+          scenarioId: scenario.id,
+          supportLanguage: supportLang.code,
+          difficultyLevel,
           targetRole,
         })
 
         setActiveSession(session)
+        if (session?.difficultyLevel) {
+          setDifficultyLevel(session.difficultyLevel)
+        }
 
-        // Seed with scenario opening prompt
+        // Seed with scenario opening prompt & natural translation
+        const openingText = cleanLeakText(
+          session?.openingMessage,
+          scenario.defaultPrompt
+        )
+        const openingTranslation =
+          supportLang.code !== "en"
+            ? cleanLeakText(
+                session?.openingMessageTranslation,
+                scenario.defaultPromptTe || ""
+              )
+            : ""
         const initialTurn = {
           id: "turn-0",
           role: "assistant",
-          content: scenario.defaultPrompt,
+          content: openingText,
+          translation: openingTranslation,
           timestamp: new Date().toISOString(),
         }
         setConversation([initialTurn])
 
         // Auto-play voice if enabled
         if (voiceResponseEnabledRef.current) {
-          speakTextRef.current?.(scenario.defaultPrompt)
+          speakTextRef.current?.(openingText)
         }
       } catch (err) {
         console.error("Failed to initialize session:", err)
@@ -199,6 +235,7 @@ export default function CommunicationCoachPage() {
             id: "turn-0",
             role: "assistant",
             content: scenario.defaultPrompt,
+            translation: supportLang.code === "te" ? scenario.defaultPromptTe || "" : "",
             timestamp: new Date().toISOString(),
           },
         ])
@@ -206,8 +243,26 @@ export default function CommunicationCoachPage() {
         setIsProcessing(false)
       }
     },
-    [selectedScenario]
+    [selectedScenario, supportLang.code, difficultyLevel]
   )
+
+  const loadPerformance = useCallback(async () => {
+    try {
+      const perf = await communicationService.getPerformance?.()
+      if (perf && typeof perf === "object") {
+        setPerformanceData(perf)
+      }
+    } catch {
+      // Optional telemetry when running offline/isolated
+    }
+  }, [])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      loadPerformance()
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [loadPerformance])
 
   useEffect(() => {
     voiceResponseEnabledRef.current = voiceResponseEnabled
@@ -257,9 +312,13 @@ export default function CommunicationCoachPage() {
   }
 
   // Core Conversation Flow: Handle Send Message (text or voice transcript)
-  const handleSendMessage = useCallback(async (textToSend) => {
+  const handleSendMessage = useCallback(async (textToSend, { fromVoice = false } = {}) => {
     const rawText = (textToSend || inputText).trim()
     if (!rawText || isProcessing) return
+
+    if (fromVoice) {
+      setHasUsedVoice(true)
+    }
 
     setInputText("")
     setErrorMsg(null)
@@ -276,11 +335,14 @@ export default function CommunicationCoachPage() {
     // If native language detected, provide immediate natural English translation
     if (isNativeInput) {
       try {
-        nativeTranslation = await communicationService.translateText({
-          text: rawText,
-          toLanguage: "en",
-          fromLanguage: detectedLangCode,
-        })
+        nativeTranslation = cleanLeakText(
+          await communicationService.translateText({
+            text: rawText,
+            toLanguage: "en",
+            fromLanguage: detectedLangCode,
+          }),
+          rawText
+        )
       } catch {
         nativeTranslation = rawText
       }
@@ -290,6 +352,7 @@ export default function CommunicationCoachPage() {
       id: userTurnId,
       role: "user",
       content: rawText,
+      inputMode: fromVoice ? "voice" : "text",
       timestamp: new Date().toISOString(),
       detectedLanguage: isNativeInput ? detectedLangObj.name : null,
       nativeTranslation,
@@ -308,6 +371,10 @@ export default function CommunicationCoachPage() {
         {
           message: messageToCoach,
           mode: selectedScenario.mode,
+          scenarioId: selectedScenario.id,
+          supportLanguage: supportLang.code,
+          inputMode: fromVoice ? "voice" : "text",
+          difficultyLevel,
           conversation: conversation.map((t) => ({
             role: t.role,
             content: t.content,
@@ -315,14 +382,21 @@ export default function CommunicationCoachPage() {
         }
       )
 
+      if (response?.difficultyLevel) {
+        setDifficultyLevel(response.difficultyLevel)
+      }
+
       // Check if a meaningful correction exists
-      let correctedSentence = response.correctedSentence?.trim() || ""
+      let correctedSentence = cleanLeakText(response.correctedSentence)
       let why = Array.isArray(response.grammarFeedback)
-        ? response.grammarFeedback[0]
+        ? cleanLeakText(response.grammarFeedback[0])
         : typeof response.grammarFeedback === "string"
-        ? response.grammarFeedback
+        ? cleanLeakText(response.grammarFeedback)
         : ""
-      let naturalSentence = response.improvedAnswer || ""
+      let naturalSentence = cleanLeakText(response.improvedAnswer)
+      const structuredCorrections = Array.isArray(response.corrections)
+        ? response.corrections
+        : []
 
       // Educational linguistic fallback for common spoken mistakes if backend returned empty correction
       if (!isNativeInput && (!correctedSentence || correctedSentence.toLowerCase().replace(/[.!?]$/, "") === rawText.toLowerCase().replace(/[.!?]$/, ""))) {
@@ -348,42 +422,61 @@ export default function CommunicationCoachPage() {
       const hasMeaningfulMistake =
         !isNativeInput &&
         Boolean(
-          correctedSentence &&
-            cleanCorrected !== cleanOriginal
+          (correctedSentence && cleanCorrected !== cleanOriginal) ||
+            structuredCorrections.length > 0
         )
 
       let correctionData = null
       if (hasMeaningfulMistake) {
         correctionData = {
           originalSentence: rawText,
-          correctedSentence,
+          correctedSentence: correctedSentence || rawText,
+          correctedTranslation: cleanLeakText(response.correctedSentenceTranslation),
           why:
             why ||
+            structuredCorrections[0]?.whyIncorrect ||
             "Ensure correct verb tense and agreement for natural delivery.",
-          naturalSentence: naturalSentence || correctedSentence,
+          naturalSentence: naturalSentence || correctedSentence || rawText,
+          naturalTranslation: cleanLeakText(response.improvedAnswerTranslation),
+          corrections: structuredCorrections,
+          learningTip: cleanLeakText(response.learningTip),
+          learningTipTranslation: cleanLeakText(response.learningTipTranslation),
         }
       }
 
-      // Update the user turn with correction if applicable
-      if (correctionData) {
-        setConversation((prev) =>
-          prev.map((turn) =>
-            turn.id === userTurnId ? { ...turn, correction: correctionData } : turn
-          )
+      // Update the user turn with correction & grammar metrics
+      setConversation((prev) =>
+        prev.map((turn) =>
+          turn.id === userTurnId
+            ? {
+                ...turn,
+                grammarScore: response.grammarScore,
+                sentenceConstructionScore: response.sentenceConstructionScore,
+                ...(correctionData ? { correction: correctionData } : {}),
+              }
+            : turn
         )
-      }
+      )
 
-      // AI Response continues the conversation!
+      // AI Response continues the conversation (sanitized against internal routing leaks)
       const aiReply =
-        response.reply ||
+        cleanLeakText(response.reply) ||
         (isNativeInput
           ? `That means "${nativeTranslation}". Try saying: "${nativeTranslation}".`
           : "That sounds great! Tell me more about that.")
+
+      const aiTranslation =
+        supportLang.code !== "en"
+          ? cleanLeakText(response.replyTranslation || response.nextQuestionTranslation)
+          : ""
 
       const newAiTurn = {
         id: `ai-${Date.now()}`,
         role: "assistant",
         content: aiReply,
+        translation: aiTranslation,
+        nextQuestion: cleanLeakText(response.nextQuestion),
+        nextQuestionTranslation: cleanLeakText(response.nextQuestionTranslation),
         timestamp: new Date().toISOString(),
         vocabularyFeedback: response.vocabularyFeedback || [],
       }
@@ -397,20 +490,21 @@ export default function CommunicationCoachPage() {
       console.warn("sendTurn fallback:", err)
       // Natural client-side conversational continuation fallback
       const fallbackReply = isNativeInput
-        ? `In English you can say: "${nativeTranslation || 'I am looking for an opportunity.'}". How would you like to continue?`
+        ? `In English you can say: "${nativeTranslation || "I am looking for an opportunity."}". How would you like to continue?`
         : "I understand! Could you share a bit more detail about that?"
 
       const fallbackAiTurn = {
         id: `ai-${Date.now()}`,
         role: "assistant",
         content: fallbackReply,
+        translation: "",
         timestamp: new Date().toISOString(),
       }
       setConversation((prev) => [...prev, fallbackAiTurn])
     } finally {
       setIsProcessing(false)
     }
-  }, [inputText, isProcessing, practiceLang, supportLang, activeSession, selectedScenario, conversation, voiceResponseEnabled, speakText])
+  }, [inputText, isProcessing, practiceLang, supportLang, activeSession, selectedScenario, difficultyLevel, conversation, voiceResponseEnabled, speakText])
 
   useEffect(() => {
     sendMessageRef.current = handleSendMessage
@@ -488,6 +582,7 @@ export default function CommunicationCoachPage() {
       const spokenClean = spoken.toLowerCase().replace(/[^a-z0-9\s]/g, "")
 
       const matches = spokenClean === targetClean || targetClean.includes(spokenClean)
+      setHasUsedVoice(true)
 
       setPronunciationResult({
         spoken,
@@ -512,6 +607,16 @@ export default function CommunicationCoachPage() {
 
   // Open Session Summary
   const handleOpenSummary = async () => {
+    const userTurns = conversation.filter((t) => t.role === "user")
+    if (activeSession?.sessionId && userTurns.length > 0 && typeof communicationService.completeSession === "function") {
+      try {
+        await communicationService.completeSession(activeSession.sessionId)
+        await loadPerformance()
+      } catch {
+        // Summary still renders from current conversation turns
+      }
+    }
+
     const turnsCount = conversation.length
     const correctionsList = conversation
       .filter((t) => t.role === "user" && t.correction)
@@ -527,11 +632,18 @@ export default function CommunicationCoachPage() {
       }
     })
 
+    const scoredGrammarTurns = userTurns.filter((t) => typeof t.grammarScore === "number")
+    const sessionGrammarPct = scoredGrammarTurns.length
+      ? Math.round(scoredGrammarTurns.reduce((s, t) => s + t.grammarScore, 0) / scoredGrammarTurns.length)
+      : null
+
     setSessionSummaryData({
       turnsCount,
       correctionsCount: correctionsList.length,
       corrections: correctionsList,
-      vocabulary: vocabList.slice(0, 4),
+      vocabulary: vocabList.slice(0, 6),
+      grammarAccuracy: sessionGrammarPct,
+      hasUsedVoice,
       mainTip:
         correctionsList.length > 0
           ? correctionsList[0].why
@@ -539,6 +651,27 @@ export default function CommunicationCoachPage() {
     })
     setShowSummaryModal(true)
   }
+
+  const sessionVocabCount = useMemo(() => {
+    const set = new Set()
+    conversation.forEach((t) => {
+      if (Array.isArray(t.vocabularyFeedback)) {
+        t.vocabularyFeedback.forEach((w) => w && set.add(w))
+      }
+    })
+    return Math.max(set.size, performanceData?.vocabularyCount || 0)
+  }, [conversation, performanceData])
+
+  const liveGrammarAccuracy = useMemo(() => {
+    const scored = conversation.filter((t) => t.role === "user" && typeof t.grammarScore === "number")
+    if (scored.length > 0) {
+      return `${Math.round(scored.reduce((s, t) => s + t.grammarScore, 0) / scored.length)}%`
+    }
+    if (performanceData?.averageGrammar != null) {
+      return `${performanceData.averageGrammar}%`
+    }
+    return "—"
+  }, [conversation, performanceData])
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto">
@@ -640,12 +773,12 @@ export default function CommunicationCoachPage() {
             </select>
           </div>
 
-          {/* Voice Response (TTS) Toggle */}
-          <div className="flex items-center justify-between sm:justify-start sm:gap-2.5 pt-2 sm:pt-4">
+          {/* Voice Response (TTS) + Bilingual Translations Toggle */}
+          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2 pt-2 sm:pt-4">
             <button
               type="button"
               onClick={() => setVoiceResponseEnabled(!voiceResponseEnabled)}
-              className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 voiceResponseEnabled
                   ? "bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-xs"
                   : "bg-slate-100 text-slate-600 border border-slate-200/80 hover:bg-slate-200/70"
@@ -655,10 +788,51 @@ export default function CommunicationCoachPage() {
               <span>Voice: {voiceResponseEnabled ? "ON" : "OFF"}</span>
             </button>
 
-            <span className="text-[11px] text-slate-400">
-              {voiceResponseEnabled ? "Auto-speaks AI" : "Muted"}
+            {supportLang.code !== "en" && (
+              <button
+                type="button"
+                onClick={() => setShowTranslations((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  showTranslations
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-xs"
+                    : "bg-slate-100 text-slate-600 border border-slate-200/80 hover:bg-slate-200/70"
+                }`}
+              >
+                <FiGlobe className="w-3.5 h-3.5" />
+                <span>{supportLang.name}: {showTranslations ? "ON" : "OFF"}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Honest Learning Progress Strip */}
+        <div className="mt-3 pt-3 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1 font-semibold text-slate-600">
+              <FiTrendingUp className="w-3.5 h-3.5 text-indigo-600" />
+              Level: <strong className="capitalize text-slate-900">{difficultyLevel}</strong>
+            </span>
+            <span className="text-slate-600">
+              Grammar: <strong className="text-slate-900">{liveGrammarAccuracy}</strong>
+            </span>
+            <span className="text-slate-600">
+              Vocabulary: <strong className="text-slate-900">{sessionVocabCount}</strong>
+            </span>
+            <span className="text-slate-600">
+              Completed Sessions: <strong className="text-slate-900">{performanceData?.completedSessions ?? 0}</strong>
+            </span>
+            <span className="text-slate-600">
+              Trend:{" "}
+              <strong className="text-slate-900">
+                {performanceData?.trendStatus === "evaluated"
+                  ? performanceData.trend
+                  : "Needs 2+ sessions"}
+              </strong>
             </span>
           </div>
+          <Badge tone={hasUsedVoice ? "emerald" : "slate"} size="xs">
+            {hasUsedVoice ? "Voice + Text Active" : "Text Practice (Speak with Mic for fluency)"}
+          </Badge>
         </div>
       </Card>
 
@@ -722,13 +896,18 @@ export default function CommunicationCoachPage() {
                       : "bg-indigo-600 text-white rounded-tr-sm"
                   }`}
                 >
+                  {isAi && supportLang.code !== "en" && (
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      English Tutor
+                    </span>
+                  )}
                   <p className="whitespace-pre-wrap">{turn.content}</p>
 
                   {/* Native translation note if user spoke in native script */}
                   {turn.nativeTranslation && (
                     <div className="mt-2.5 pt-2 border-t border-indigo-400/40 text-xs text-indigo-100">
                       <div className="font-semibold text-white">
-                        English: "{turn.nativeTranslation}"
+                        English: &quot;{turn.nativeTranslation}&quot;
                       </div>
                       <button
                         type="button"
@@ -741,8 +920,9 @@ export default function CommunicationCoachPage() {
                     </div>
                   )}
 
-                  {/* On-Demand Translation text */}
-                  {translations[turn.id] && (
+                  {/* Bilingual Support Translation below AI English question (or On-Demand translation) */}
+                  {(translations[turn.id] ||
+                    (isAi && showTranslations && supportLang.code !== "en" && turn.translation)) && (
                     <div
                       className={`mt-2.5 pt-2 border-t text-xs ${
                         isAi
@@ -750,8 +930,10 @@ export default function CommunicationCoachPage() {
                           : "border-indigo-500/50 text-indigo-100 italic"
                       }`}
                     >
-                      <span className="font-bold">{supportLang.name}:</span>{" "}
-                      {translations[turn.id]}
+                      <span className="font-bold">
+                        {supportLang.name} ({supportLang.nativeName}):
+                      </span>{" "}
+                      {translations[turn.id] || turn.translation}
                     </div>
                   )}
                 </div>
@@ -784,103 +966,16 @@ export default function CommunicationCoachPage() {
                   </button>
                 </div>
 
-                {/* Compact Correction Card (ONLY if a meaningful mistake was identified) */}
+                {/* Modular Expandable Sentence Feedback Card (ONLY if a meaningful mistake was identified) */}
                 {turn.correction && (
-                  <div className="w-full max-w-[85%] sm:max-w-[78%] mt-2 rounded-2xl bg-amber-50/80 border border-amber-200/90 p-4 space-y-2 text-xs text-slate-800 shadow-xs">
-                    <div className="flex items-center justify-between pb-1.5 border-b border-amber-200/70">
-                      <span className="font-bold text-amber-900 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                        <FiCheckCircle className="w-3.5 h-3.5 text-amber-600" />
-                        Sentence Feedback
-                      </span>
-                      <span className="text-[11px] text-amber-700 font-medium">
-                        Communication Tip
-                      </span>
-                    </div>
-
-                    <div className="grid gap-1.5">
-                      <div>
-                        <span className="font-semibold text-slate-500">Your sentence: </span>
-                        <span className="text-slate-700 line-through">
-                          "{turn.correction.originalSentence}"
-                        </span>
-                      </div>
-
-                      <div>
-                        <span className="font-bold text-emerald-800">Better: </span>
-                        <span className="font-bold text-emerald-950">
-                          "{turn.correction.correctedSentence}"
-                        </span>
-                      </div>
-
-                      {turn.correction.why && (
-                        <div>
-                          <span className="font-semibold text-amber-800">Why? </span>
-                          <span className="text-slate-700">{turn.correction.why}</span>
-                        </div>
-                      )}
-
-                      {turn.correction.naturalSentence &&
-                        turn.correction.naturalSentence !== turn.correction.correctedSentence && (
-                          <div>
-                            <span className="font-semibold text-indigo-700">Natural version: </span>
-                            <span className="text-slate-800 font-medium">
-                              "{turn.correction.naturalSentence}"
-                            </span>
-                          </div>
-                        )}
-                    </div>
-
-                    {/* Correction Actions */}
-                    <div className="pt-1.5 border-t border-amber-200/60 flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          speakText(
-                            turn.correction.naturalSentence || turn.correction.correctedSentence
-                          )
-                        }
-                        className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
-                      >
-                        <FiVolume2 className="w-3 h-3" />
-                        Listen
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openPronunciationPractice(
-                            turn.correction.naturalSentence || turn.correction.correctedSentence
-                          )
-                        }
-                        className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
-                      >
-                        <FiMic className="w-3 h-3" />
-                        Practice Speaking
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleTranslateMessage(
-                            `corr-${turn.id}`,
-                            turn.correction.naturalSentence || turn.correction.correctedSentence
-                          )
-                        }
-                        className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
-                      >
-                        <FiGlobe className="w-3 h-3" />
-                        {translations[`corr-${turn.id}`] ? "Hide Translation" : "Translate"}
-                      </button>
-                    </div>
-
-                    {/* Correction Translation banner */}
-                    {translations[`corr-${turn.id}`] && (
-                      <div className="pt-1 text-[11px] text-amber-950 font-medium">
-                        <span className="font-bold">{supportLang.name}:</span>{" "}
-                        {translations[`corr-${turn.id}`]}
-                      </div>
-                    )}
-                  </div>
+                  <TutorFeedbackCard
+                    turn={turn}
+                    supportLang={supportLang}
+                    translationText={translations[`corr-${turn.id}`]}
+                    onSpeak={(phrase) => speakText(phrase)}
+                    onPracticeSpeaking={(phrase) => openPronunciationPractice(phrase)}
+                    onTranslate={(id, phrase) => handleTranslateMessage(id, phrase)}
+                  />
                 )}
               </div>
             )
@@ -1083,7 +1178,7 @@ export default function CommunicationCoachPage() {
 
             <div className="flex-1 overflow-y-auto space-y-4 p-1">
               {/* Quick Stat Tiles */}
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-100 text-center">
                   <div className="text-2xl font-black text-indigo-950">
                     {sessionSummaryData.turnsCount}
@@ -1110,7 +1205,22 @@ export default function CommunicationCoachPage() {
                     New Words
                   </div>
                 </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-100 border border-slate-200 text-center">
+                  <div className="text-2xl font-black text-slate-900">
+                    {sessionSummaryData.grammarAccuracy != null ? `${sessionSummaryData.grammarAccuracy}%` : "—"}
+                  </div>
+                  <div className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider mt-0.5">
+                    Grammar Accuracy
+                  </div>
+                </div>
               </div>
+
+              {!sessionSummaryData.hasUsedVoice && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+                  <strong>Note:</strong> This session used typed responses only. Speaking fluency and pronunciation are evaluated only when microphone speech is recorded.
+                </div>
+              )}
 
               {/* Main Improvement Recommendation */}
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">

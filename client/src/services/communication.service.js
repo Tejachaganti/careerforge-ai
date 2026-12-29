@@ -18,6 +18,23 @@ export const CONVERSATION_SCENARIOS = [
     mode: "casual",
     category: "Everyday",
     defaultPrompt: "Hey! Great to connect with you today. What did you do yesterday?",
+    defaultPromptTe: "హాయ్! ఈ రోజు మీతో మాట్లాడటం చాలా బాగుంది. నిన్న మీరు ఏం చేశారు?",
+  },
+  {
+    id: "introductions",
+    label: "Self-Introductions",
+    mode: "casual",
+    category: "Everyday",
+    defaultPrompt: "Hello! Let's practice introducing yourself clearly. Can you tell me your name, where you are from, and what you enjoy learning or doing?",
+    defaultPromptTe: "నమస్కారం! మిమ్మల్ని మీరు స్పష్టంగా పరిచయం చేసుకోవడం ప్రాక్టీస్ చేద్దాం. మీ పేరు, మీరు ఎక్కడి నుండి వచ్చారో మరియు మీకు ఏం నేర్చుకోవడం లేదా చేయడం ఇష్టమో చెప్పగలరా?",
+  },
+  {
+    id: "daily_routine",
+    label: "Daily Routines",
+    mode: "casual",
+    category: "Everyday",
+    defaultPrompt: "Good to see you! Walk me through your typical morning routine—what time do you wake up, and how do you start your day?",
+    defaultPromptTe: "మిమ్మల్ని చూడటం సంతోషంగా ఉంది! మీ సాధారణ ఉదయపు దినచర్య గురించి చెప్పండి—మీరు ఎన్ని గంటలకు నిద్రలేస్తారు మరియు మీ రోజును ఎలా ప్రారంభిస్తారు?",
   },
   {
     id: "job_interview",
@@ -25,6 +42,7 @@ export const CONVERSATION_SCENARIOS = [
     mode: "interview",
     category: "Interview",
     defaultPrompt: "Welcome to today's interview! Could you please introduce yourself and tell me a bit about your professional background?",
+    defaultPromptTe: "ఈ రోజు ఇంటర్వ్యూకి స్వాగతం! దయచేసి మిమ్మల్ని పరిచయం చేసుకుని, మీ వృత్తిపరమైన అనుభవం గురించి కొంచెం చెప్పగలరా?",
   },
   {
     id: "software_developer",
@@ -32,6 +50,7 @@ export const CONVERSATION_SCENARIOS = [
     mode: "workplace",
     category: "Technical",
     defaultPrompt: "Hi there! Let's talk about your recent technical project. What technologies did you build it with, and what architectural decisions did you make?",
+    defaultPromptTe: "హాయ్! మీ ఇటీవలి టెక్నికల్ ప్రాజెక్ట్ గురించి మాట్లాడుకుందాం. దానిని ఏ టెక్నాలజీలతో నిర్మించారు మరియు ఏ ముఖ్యమైన ఆర్కిటెక్చర్ నిర్ణయాలు తీసుకున్నారు?",
   },
   {
     id: "hr_conversation",
@@ -39,6 +58,7 @@ export const CONVERSATION_SCENARIOS = [
     mode: "interview",
     category: "HR & Culture",
     defaultPrompt: "Hello! To help us understand your career aspirations, what kind of work environment and culture do you thrive in?",
+    defaultPromptTe: "నమస్కారం! మీ కెరీర్ లక్ష్యాలను అర్థం చేసుకోవడానికి, ఎలాంటి పని వాతావరణం మరియు టీమ్ కల్చర్‌లో మీరు బాగా రాణిస్తారో చెప్పగలరా?",
   },
   {
     id: "workplace",
@@ -46,6 +66,15 @@ export const CONVERSATION_SCENARIOS = [
     mode: "workplace",
     category: "Professional",
     defaultPrompt: "Good morning! Can you give me a concise status update on your current milestone and let me know if there are any blockers?",
+    defaultPromptTe: "శుభోదయం! మీ ప్రస్తుత పని స్థితి గురించి సంక్షిప్తంగా చెప్పగలరా మరియు ఏవైనా అడ్డంకులు ఉన్నాయో తెలియజేయగలరా?",
+  },
+  {
+    id: "professional_discussion",
+    label: "Professional Discussions",
+    mode: "meetings",
+    category: "Professional",
+    defaultPrompt: "Thanks for joining the discussion! When planning a new team project, what do you think is the most important factor for success, and why?",
+    defaultPromptTe: "ఈ చర్చలో చేరినందుకు ధన్యవాదాలు! కొత్త టీమ్ ప్రాజెక్ట్‌ను ప్లాన్ చేసేటప్పుడు విజయానికి అత్యంత ముఖ్యమైన అంశం ఏమిటని మీరు అనుకుంటున్నారు, ఎందుకు?",
   },
   {
     id: "phone_conversation",
@@ -53,6 +82,7 @@ export const CONVERSATION_SCENARIOS = [
     mode: "casual",
     category: "Everyday",
     defaultPrompt: "Hi there! Thanks for taking my call. Do you have a couple of minutes to discuss our upcoming project schedule?",
+    defaultPromptTe: "హాయ్! నా కాల్ లిఫ్ట్ చేసినందుకు ధన్యవాదాలు. రాబోయే ప్రాజెక్ట్ షెడ్యూల్ గురించి మాట్లాడటానికి మీకు రెండు నిమిషాలు సమయం ఉందా?",
   },
   {
     id: "travel",
@@ -60,6 +90,7 @@ export const CONVERSATION_SCENARIOS = [
     mode: "casual",
     category: "Travel",
     defaultPrompt: "Hello! Welcome to our travel assistance desk. Where are you planning your next journey, and how can I help you?",
+    defaultPromptTe: "నమస్కారం! మా ట్రావెల్ సహాయ కేంద్రానికి స్వాగతం. మీరు తదుపరి ప్రయాణం ఎక్కడికి ప్లాన్ చేస్తున్నారు మరియు నేను మీకు ఎలా సహాయపడగలను?",
   },
   {
     id: "shopping",
@@ -67,6 +98,7 @@ export const CONVERSATION_SCENARIOS = [
     mode: "casual",
     category: "Customer Service",
     defaultPrompt: "Hello, welcome to our store! Are you looking for anything specific today, or would you like some recommendations?",
+    defaultPromptTe: "నమస్కారం, మా స్టోర్‌కు స్వాగతం! ఈ రోజు మీరు ప్రత్యేకంగా ఏదైనా వెతుకుతున్నారా, లేక నా నుండి కొన్ని సూచనలు కావాలా?",
   },
   {
     id: "college",
@@ -74,6 +106,7 @@ export const CONVERSATION_SCENARIOS = [
     mode: "casual",
     category: "Academics",
     defaultPrompt: "Hey! How are your college classes going this semester? What projects are you working on right now?",
+    defaultPromptTe: "హాయ్! ఈ సెమిస్టర్‌లో మీ కాలేజీ క్లాసులు ఎలా జరుగుతున్నాయి? ప్రస్తుతం మీరు ఏ ప్రాజెక్ట్‌లపై పని చేస్తున్నారు?",
   },
   {
     id: "free",
@@ -81,8 +114,12 @@ export const CONVERSATION_SCENARIOS = [
     mode: "casual",
     category: "Open",
     defaultPrompt: "Hi! We can talk about anything you'd like today. What would you like to discuss?",
+    defaultPromptTe: "హాయ్! ఈ రోజు మీకు నచ్చిన ఏ విషయంపైనైనా మనం మాట్లాడుకోవచ్చు. మీరు దేని గురించి మాట్లాడాలనుకుంటున్నారు?",
   },
 ];
+
+const INTERNAL_ROUTING_LEAK_RE =
+  /General Career Assistant|No domain-specific trigger matched|routing safely to general career assistant|Target Role:\s*Not specified|Verified Skills:\s*None recorded/i;
 
 // Fast dictionary for common educational & QA phrases
 const TRANSLATION_MAP = {
@@ -93,6 +130,8 @@ const TRANSLATION_MAP = {
   "I am looking for a software job.": "నేను సాఫ్ట్వేర్ ఉద్యోగం కోసం చూస్తున్నాను.",
   "I am looking for a job.": "నాకు ఉద్యోగం కావాలి.",
   "I need to prepare for an interview.": "నాకు ఇంటర్వ్యూకి సిద్ధం కావాలి.",
+  "Hey! Great to connect with you today. What did you do yesterday?":
+    "హాయ్! ఈ రోజు మీతో మాట్లాడటం చాలా బాగుంది. నిన్న మీరు ఏం చేశారు?",
 };
 
 const communicationService = {
@@ -126,29 +165,32 @@ const communicationService = {
     const targetLangObj =
       SUPPORTED_LANGUAGES.find((l) => l.code === toLanguage) ||
       SUPPORTED_LANGUAGES[0];
-    const sourceLangObj = SUPPORTED_LANGUAGES.find((language) => language.code === fromLanguage);
-    const sourceLanguageHint = sourceLangObj
-      ? `The source text is in ${sourceLangObj.name}.`
-      : "Detect the source language from the text.";
+
+    // Check matching scenario prompt Telugu translation if target is Telugu
+    if (targetLangObj.code === "te") {
+      const scenarioMatch = CONVERSATION_SCENARIOS.find((s) => s.defaultPrompt === clean);
+      if (scenarioMatch?.defaultPromptTe) return scenarioMatch.defaultPromptTe;
+    }
 
     try {
-      const prompt = `${sourceLanguageHint} Translate the following text naturally into ${targetLangObj.name} (${targetLangObj.nativeName}).
-Preserve conversational context, tone, and natural phrasing. Do NOT use word-by-word literal translation.
-Return ONLY the translated text without commentary or markdown quotes.
-
-Text:
-"${clean}"`;
-
-      const response = await api.post("/ai/ask", { prompt });
+      const response = await api.post("/communication/translate", {
+        text: clean,
+        toLanguage: targetLangObj.code,
+        fromLanguage,
+      });
       const raw =
+        response.data?.translatedText ||
+        response.data?.data?.translatedText ||
         response.data?.answer ||
         response.data?.reply ||
         (typeof response.data?.message === "string" ? response.data.message : null) ||
-        response.data?.session?.messages?.slice(-1)[0]?.content ||
         (typeof response.data === "string" ? response.data : "");
 
       const result = String(raw || "").replace(/^```[a-z]*\s*/i, "").replace(/\s*```$/i, "").trim();
-      return result || clean;
+      if (!result || INTERNAL_ROUTING_LEAK_RE.test(result)) {
+        return TRANSLATION_MAP[clean] || clean;
+      }
+      return result;
     } catch (err) {
       console.warn("Translation fallback:", err.message);
       return TRANSLATION_MAP[clean] || clean;
@@ -158,9 +200,18 @@ Text:
   /**
    * Create a new communication session personalized to candidate's target role.
    */
-  async createSession({ mode = "casual", targetRole = "" } = {}) {
+  async createSession({
+    mode = "casual",
+    scenarioId = "",
+    supportLanguage = "te",
+    difficultyLevel = "beginner",
+    targetRole = "",
+  } = {}) {
     const response = await api.post("/communication/session", {
       mode,
+      scenarioId,
+      supportLanguage,
+      difficultyLevel,
       targetRole,
     });
     return response.data?.data || response.data;
@@ -177,10 +228,25 @@ Text:
   /**
    * Submit a conversational turn to a session.
    */
-  async sendTurn(sessionId, { message, mode, conversation = [] } = {}) {
+  async sendTurn(
+    sessionId,
+    {
+      message,
+      mode,
+      scenarioId,
+      supportLanguage = "te",
+      inputMode = "text",
+      difficultyLevel,
+      conversation = [],
+    } = {}
+  ) {
     const response = await api.post(`/communication/session/${sessionId}/turn`, {
       message,
       mode,
+      scenarioId,
+      supportLanguage,
+      inputMode,
+      difficultyLevel,
       conversation,
     });
     return response.data?.data || response.data;
