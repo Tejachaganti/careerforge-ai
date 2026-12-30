@@ -321,3 +321,210 @@ test("Phase 10: AI reliability distinguishes live AI success from deterministic 
   assert.ok(fallbackRes.analysis.limitations.some((l) => l.code === "AI_REVIEW_DETERMINISTIC_FALLBACK"));
   assert.ok(fallbackRes.analysis.limitations.some((l) => l.code === "NO_JOB_DESCRIPTION"));
 });
+
+test("Fix 2: /api/resumes applies uploadLimiter only to POST /upload and aiLimiter to POST /:id/chat", async () => {
+  const express = require("express");
+  const { protect } = require("../middleware/authMiddleware");
+  const resumeIntelligenceRoutes = require("../routes/resumeIntelligenceRoutes");
+  const { generalLimiter } = require("../middleware/rateLimiters");
+
+  // Confirm router stack middleware placement directly
+  const uploadLayer = resumeIntelligenceRoutes.stack.find((l) => l.route?.path === "/upload");
+  const historyLayer = resumeIntelligenceRoutes.stack.find((l) => l.route?.path === "/history");
+  const chatLayer = resumeIntelligenceRoutes.stack.find((l) => l.route?.path === "/:id/chat");
+
+  assert.ok(uploadLayer, "Expected /upload route layer");
+  assert.ok(historyLayer, "Expected /history route layer");
+  assert.ok(chatLayer, "Expected /:id/chat route layer");
+
+  // /upload has uploadLimiter + resumeUpload + handleResumeUploadError + controller
+  assert.ok(uploadLayer.route.stack.length >= 4);
+  // /history has ONLY controller.history (rate-limited by app-level generalLimiter, not uploadLimiter)
+  assert.equal(historyLayer.route.stack.length, 1);
+  // /:id/chat has aiLimiter + controller.chat
+  assert.equal(chatLayer.route.stack.length, 2);
+
+  // Also confirm router.use(protect) rejects unauthenticated requests with 401
+  const app = express();
+  app.use(express.json());
+  app.use("/api", generalLimiter);
+  app.use("/api/resumes", resumeIntelligenceRoutes);
+
+  const srv = app.listen(0);
+  try {
+    const port = srv.address().port;
+    const unauthHistory = await fetch(`http://127.0.0.1:${port}/api/resumes/history`);
+    assert.equal(unauthHistory.status, 401);
+    const unauthUpload = await fetch(`http://127.0.0.1:${port}/api/resumes/upload`, { method: "POST" });
+    assert.equal(unauthUpload.status, 401);
+    void protect;
+  } finally {
+    srv.close();
+  }
+});
+
+test("Fix 3A: RAGChain.invoke enforces configured safety ceilings and forwards bounded overrides & timeoutMs", async () => {
+  const envBackup = {
+    OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+    AI_MAX_PROMPT_TOKENS: process.env.AI_MAX_PROMPT_TOKENS,
+    AI_MAX_TOKENS: process.env.AI_MAX_TOKENS,
+    AI_MAX_CONTEXT_CHARACTERS: process.env.AI_MAX_CONTEXT_CHARACTERS,
+  };
+  if (!process.env.OPENROUTER_API_KEY) process.env.OPENROUTER_API_KEY = "test-placeholder-key-not-real";
+  process.env.AI_MAX_PROMPT_TOKENS = "1200";
+  process.env.AI_MAX_TOKENS = "600";
+  process.env.AI_MAX_CONTEXT_CHARACTERS = "1500";
+
+  const { RAGChain } = require("../rag/rag.chain");
+  let capturedOptions = null;
+  let capturedMessages = null;
+
+  const chain = new RAGChain({
+    ai: {
+      async generate(messages, options) {
+        capturedMessages = messages;
+        capturedOptions = options;
+        return "Grounded response [1]";
+      },
+    },
+    retriever: {
+      async retrieve() {
+        return [];
+      },
+    },
+  });
+
+  const longDoc = "Backend Node.js PostgreSQL microservice engineering experience. ".repeat(80);
+  try {
+    // 1 & 2. Valid lower overrides & timeoutMs propagate cleanly
+    await chain.invoke({
+      question: "Summarize my backend engineering skills",
+      documentType: "resume",
+      promptType: "resume_analysis",
+      skipRetrieval: true,
+      maxPromptTokens: 900,
+      maxTokens: 400,
+      timeoutMs: 12000,
+      modelKwargs: { reasoning: { effort: "low" } },
+      supplementalDocuments: [{ content: longDoc, metadata: { title: "Resume" }, rank: 1, score: 1 }],
+    });
+    assert.equal(capturedOptions.maxPromptTokens, 900);
+    assert.equal(capturedOptions.maxTokens, 400);
+    assert.equal(capturedOptions.timeoutMs, 12000);
+    assert.deepEqual(capturedOptions.modelKwargs, { reasoning: { effort: "low" } });
+
+    // 3. Oversized finite overrides (999999) are clamped to configured safety ceilings
+    await chain.invoke({
+      question: "Summarize skills",
+      documentType: "resume",
+      promptType: "resume_analysis",
+      skipRetrieval: true,
+      maxPromptTokens: 999999,
+      maxTokens: 999999,
+      maxContextCharacters: 999999,
+      timeoutMs: 999999,
+      supplementalDocuments: [{ content: longDoc, metadata: { title: "Resume" }, rank: 1, score: 1 }],
+    });
+    assert.equal(capturedOptions.maxPromptTokens, 1200);
+    assert.equal(capturedOptions.maxTokens, 600);
+    assert.equal(capturedOptions.timeoutMs, 45000);
+    // System prompt (containing context + instructions) stays bounded within config.maxContextCharacters
+    assert.ok(capturedMessages[0].content.length < 1500 + 600);
+
+    // 4. Infinity, NaN, zero, and negative values safely fall back to defaults without bypassing caps
+    for (const badVal of [Infinity, -Infinity, NaN, 0, -50, "999999"]) {
+      await chain.invoke({
+        question: "List skills",
+        documentType: "resume",
+        promptType: "resume_analysis",
+        skipRetrieval: true,
+        maxPromptTokens: badVal,
+        maxTokens: badVal,
+        maxContextCharacters: badVal,
+        timeoutMs: badVal,
+        supplementalDocuments: [{ content: "Node.js PostgreSQL", metadata: { title: "Resume" }, rank: 1, score: 1 }],
+      });
+      assert.equal(capturedOptions.maxPromptTokens, 1200);
+      assert.equal(capturedOptions.maxTokens, undefined);
+      assert.equal(capturedOptions.timeoutMs, undefined);
+    }
+
+    // 5. Omitting overrides preserves global defaults unchanged
+    await chain.invoke({
+      question: "List skills",
+      documentType: "resume",
+      promptType: "resume_analysis",
+      skipRetrieval: true,
+      supplementalDocuments: [{ content: "Node.js PostgreSQL", metadata: { title: "Resume" }, rank: 1, score: 1 }],
+    });
+    assert.equal(capturedOptions.maxPromptTokens, 1200);
+    assert.equal(capturedOptions.maxTokens, undefined);
+    assert.equal(capturedOptions.timeoutMs, undefined);
+  } finally {
+    for (const [k, v] of Object.entries(envBackup)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test("Fix 3B: ResumeIntelligenceService.chat returns transparent deterministic evidence fallback on 429 or timeout without leaking PII", async () => {
+  const repo = {
+    async findById(id, userId) {
+      if (id !== "res-chat-1" || userId !== "user-chat-1") return null;
+      return {
+        _id: id,
+        userId,
+        documentId: "doc-chat-1",
+        title: "Alex_Resume.pdf",
+        text: RICH_RESUME,
+      };
+    },
+  };
+  const knowledge = {
+    async retrieve() {
+      return [
+        {
+          content: "[Section: Internships]\nBackend Engineering Intern | CloudScale Labs\n- Built REST API endpoints in Node.js and Express serving 40,000 requests daily.\nalex.rivera@example.com | (555) 111-2222",
+          metadata: { userId: "user-chat-1", documentId: "doc-chat-1", section: "internships", title: "Alex_Resume.pdf" },
+          score: 0.92,
+        },
+      ];
+    },
+  };
+
+  // Case 1: OpenRouter 429 quota exhaustion & timeout propagation verification
+  let capturedRagRequest = null;
+  const chatQuotaService = new ResumeIntelligenceService({
+    repository: repo,
+    knowledge,
+    rag: {
+      async answer(req) {
+        capturedRagRequest = req;
+        const err = new Error("Rate limit exceeded");
+        err.status = 429;
+        err.code = "AI_DAILY_QUOTA_EXHAUSTED";
+        throw err;
+      },
+    },
+  });
+
+  const quotaRes = await chatQuotaService.chat({
+    userId: "user-chat-1",
+    resumeId: "res-chat-1",
+    question: "What backend internship experience do I have?",
+  });
+  assert.equal(typeof capturedRagRequest.timeoutMs, "number");
+  assert.ok(capturedRagRequest.timeoutMs > 0 && capturedRagRequest.timeoutMs <= 45000);
+  assert.equal(quotaRes.analysisSource, "deterministic_fallback");
+  assert.equal(quotaRes.aiStatus.errorCode, "AI_DAILY_QUOTA_EXHAUSTED");
+  assert.ok(quotaRes.answer.includes("Node.js and Express"));
+  assert.ok(!quotaRes.answer.includes("alex.rivera@example.com"), "Email PII must remain redacted");
+  assert.ok(Array.isArray(quotaRes.sources) && quotaRes.sources.length > 0);
+
+  // Case 2: Cross-user isolation still rejects non-owners
+  await assert.rejects(
+    () => chatQuotaService.chat({ userId: "other-user", resumeId: "res-chat-1", question: "Summarize skills" }),
+    /Resume was not found/i
+  );
+});

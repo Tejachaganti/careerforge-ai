@@ -10,6 +10,21 @@ const logger = require("../ai/utils/logger");
 const { buildAIConfig } = require("../ai/config/ai.config");
 const { estimateTokens, assertPromptBudget } = require("../ai/utils/promptBudget");
 
+const MAX_RAG_TIMEOUT_MS = 45000;
+
+function resolveBoundedOverride(requested, configuredCeiling, { allowZero = false } = {}) {
+  if (requested === undefined || requested === null) {
+    return configuredCeiling;
+  }
+  if (typeof requested !== "number" || !Number.isFinite(requested)) {
+    return configuredCeiling;
+  }
+  if (allowZero ? requested < 0 : requested <= 0) {
+    return configuredCeiling;
+  }
+  return Math.min(Math.floor(requested), configuredCeiling);
+}
+
 class RAGChain {
   constructor({ ai = AI, retriever = retrieverService } = {}) {
     this.ai = ai;
@@ -55,7 +70,15 @@ class RAGChain {
       });
     }
 
-    const maxPromptTokens = config.maxPromptTokens || 500;
+    const configuredMaxPromptTokens =
+      Number.isFinite(config.maxPromptTokens) && config.maxPromptTokens > 0
+        ? config.maxPromptTokens
+        : 500;
+    const maxPromptTokens = resolveBoundedOverride(
+      request.maxPromptTokens,
+      configuredMaxPromptTokens
+    );
+
     const basePromptTokens = estimateTokens(
       buildRagSystemPrompt({
         type: request.promptType,
@@ -69,10 +92,22 @@ class RAGChain {
       0,
       maxPromptTokens - basePromptTokens - questionTokens - safetyHeadroom
     );
-    const maxContextChars = Math.min(
-      request.maxContextCharacters ?? config.maxContextCharacters,
-      config.maxContextCharacters,
-      availableContextTokens * 4
+    const configuredMaxContextChars =
+      Number.isFinite(config.maxContextCharacters) && config.maxContextCharacters >= 0
+        ? config.maxContextCharacters
+        : 1000;
+    const boundedRequestedContextChars = resolveBoundedOverride(
+      request.maxContextCharacters,
+      configuredMaxContextChars,
+      { allowZero: true }
+    );
+    const maxContextChars = Math.max(
+      0,
+      Math.min(
+        boundedRequestedContextChars,
+        configuredMaxContextChars,
+        availableContextTokens * 4
+      )
     );
 
     let context = buildRagContext({
@@ -127,8 +162,32 @@ class RAGChain {
 
     assertPromptBudget(messages, maxPromptTokens);
 
+    const configuredMaxTokens =
+      Number.isFinite(config.maxTokens) && config.maxTokens > 0
+        ? config.maxTokens
+        : 256;
+    const hasValidMaxTokensOverride =
+      typeof request.maxTokens === "number" &&
+      Number.isFinite(request.maxTokens) &&
+      request.maxTokens > 0;
+    const effectiveMaxTokens = hasValidMaxTokensOverride
+      ? Math.min(Math.floor(request.maxTokens), configuredMaxTokens)
+      : undefined;
+
+    const hasValidTimeoutOverride =
+      typeof request.timeoutMs === "number" &&
+      Number.isFinite(request.timeoutMs) &&
+      request.timeoutMs > 0;
+    const effectiveTimeoutMs = hasValidTimeoutOverride
+      ? Math.min(Math.floor(request.timeoutMs), MAX_RAG_TIMEOUT_MS)
+      : undefined;
+
     const answer = await this.ai.generate(messages, {
       requestPath: `rag_${request.promptType || "specialized"}`,
+      maxPromptTokens,
+      ...(effectiveMaxTokens !== undefined ? { maxTokens: effectiveMaxTokens } : {}),
+      ...(effectiveTimeoutMs !== undefined ? { timeoutMs: effectiveTimeoutMs } : {}),
+      ...(request.modelKwargs && typeof request.modelKwargs === "object" ? { modelKwargs: request.modelKwargs } : {}),
     });
 
     const processingTime = Number(process.hrtime.bigint() - startedAt) / 1e6;

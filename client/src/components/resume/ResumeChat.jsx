@@ -25,7 +25,16 @@ function ResumeChat({ resumeId }) {
         question: text,
         conversation,
       })
-      setMessages((items) => [...items, { role: "assistant", content: data.answer, sources: data.sources || [] }])
+      setMessages((items) => [
+        ...items,
+        {
+          role: "assistant",
+          content: data.answer,
+          sources: data.sources || [],
+          analysisSource: data.analysisSource || null,
+          aiStatus: data.aiStatus || null,
+        },
+      ])
     } catch (requestError) {
       setError(getApiError(requestError, "Failed to get an answer from resume assistant."))
     } finally {
@@ -73,6 +82,11 @@ function ResumeChat({ resumeId }) {
                   }`}
                 >
                   <ReactMarkdown>{message.content}</ReactMarkdown>
+                  {!isUser && message.analysisSource === "deterministic_fallback" && (
+                    <div className="mt-1.5 text-[10px] font-semibold text-amber-700">
+                      Deterministic Evidence Fallback ({message.aiStatus?.errorCode || "AI_UNAVAILABLE"})
+                    </div>
+                  )}
                   {!isUser && message.sources?.length > 0 && (
                     <div className="mt-2 border-t border-slate-100 pt-1.5 text-[10px] text-slate-500">
                       Resume evidence: {message.sources.map((source) => `[${source.rank}] ${source.title || "Resume"}`).join(" · ")}

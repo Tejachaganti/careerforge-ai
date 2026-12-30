@@ -131,7 +131,7 @@ app.use(
   uploadLimiter,
   resumeRoutes
 )
-app.use("/api/resumes", uploadLimiter, resumeIntelligenceRoutes)
+app.use("/api/resumes", resumeIntelligenceRoutes)
 app.use("/api/assistant", aiLimiter, assistantRoutes)
 app.use(
   "/api/job-search",

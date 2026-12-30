@@ -180,38 +180,44 @@ function ResumeAnalyzer() {
   }, [roleParam, compParam, locParam, idParam, location.state])
 
   // ---------------------------------------------------------------------------
-  // 2. Initial Data Ingestion & History Load (Runs once on mount)
+  // 2. Initial Data Ingestion & History Load (Runs on mount + retry)
   // ---------------------------------------------------------------------------
+  const [reloadTick, setReloadTick] = useState(0)
+
+  const loadHistory = () => {
+    setLoading(true)
+    setError("")
+    setReloadTick((t) => t + 1)
+  }
+
   useEffect(() => {
     let isMounted = true
 
     async function initialize() {
       try {
-        setLoading(true)
-        setError("")
-
         // Fetch resume history and saved jobs in parallel
         const [historyRes] = await Promise.allSettled([
           api.get("/resumes/history"),
           api.get("/jobs"),
         ])
 
-        if (isMounted) {
-          let loadedHistory = []
-          if (historyRes.status === "fulfilled" && historyRes.value?.data) {
-            const rawData = historyRes.value.data
-            loadedHistory = Array.isArray(rawData) ? rawData : rawData.items || []
-            setHistory(loadedHistory)
+        if (!isMounted) return
 
-            if (loadedHistory.length > 0) {
-              const activeResume = loadedHistory[0]
-              setResult(activeResume)
+        if (historyRes.status === "fulfilled" && historyRes.value?.data) {
+          const rawData = historyRes.value.data
+          const loadedHistory = Array.isArray(rawData) ? rawData : rawData.items || []
+          setHistory(loadedHistory)
 
-              if (typeof window !== "undefined") {
-                window.__CAREERFORGE_ACTIVE_RESUME__ = activeResume
-              }
+          if (loadedHistory.length > 0) {
+            const activeResume = loadedHistory[0]
+            setResult(activeResume)
+
+            if (typeof window !== "undefined") {
+              window.__CAREERFORGE_ACTIVE_RESUME__ = activeResume
             }
           }
+        } else if (historyRes.status === "rejected") {
+          setError(getApiError(historyRes.reason, "Failed to load resume history."))
         }
       } catch (err) {
         if (isMounted) {
@@ -227,7 +233,7 @@ function ResumeAnalyzer() {
     return () => {
       isMounted = false
     }
-  }, [])
+  }, [reloadTick])
 
   // Always keep global active resume synced
   useEffect(() => {
@@ -624,12 +630,123 @@ function ResumeAnalyzer() {
     )
   }
 
+  // Shared Upload / Replace Resume Modal (available across empty & populated states)
+  const uploadModalElement = showUploadModal ? (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4">
+      <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl p-6 space-y-4 animate-in fade-in zoom-in duration-150">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+              Document Ingestion
+            </span>
+            <h3 className="text-lg font-bold text-slate-900">
+              {result ? "Replace Resume" : "Upload Resume"}
+            </h3>
+          </div>
+          <button
+            type="button"
+            aria-label="Close upload modal"
+            onClick={() => setShowUploadModal(false)}
+            className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+          >
+            <FiX className="text-lg" />
+          </button>
+        </div>
+
+        {error && (
+          <Alert variant="danger" dismissible onDismiss={() => setError("")}>
+            {error}
+          </Alert>
+        )}
+
+        {/* File Dropzone */}
+        <div
+          onClick={() => inputRef.current?.click()}
+          className="border-2 border-dashed border-slate-200 hover:border-indigo-400 rounded-xl p-6 text-center cursor-pointer transition-colors bg-slate-50/50"
+        >
+          <FiUploadCloud className="text-3xl text-indigo-600 mx-auto mb-2" />
+          <p className="text-sm font-semibold text-slate-800">
+            {file ? file.name : "Click to browse or drop resume file"}
+          </p>
+          <p className="text-xs text-slate-400 mt-1">
+            Supports PDF, DOCX, or TXT (up to 5MB)
+          </p>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".pdf,.docx,.txt"
+            className="hidden"
+            onChange={(e) => selectFile(e.target.files?.[0])}
+          />
+        </div>
+
+        {/* Or Paste Raw Text */}
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-slate-700 block">
+            Or Paste Raw Resume Text
+          </label>
+          <textarea
+            rows={4}
+            value={resumeText}
+            onChange={(e) => setResumeText(e.target.value)}
+            placeholder="Paste the raw text of your resume here..."
+            className="w-full text-xs p-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+          />
+        </div>
+
+        {/* Optional Target Job Description */}
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-slate-700 block">
+            Optional Target Job Description
+          </label>
+          <textarea
+            rows={2}
+            value={jobDescriptionInput}
+            onChange={(e) => setJobDescriptionInput(e.target.value)}
+            placeholder="Target job requirements or description..."
+            className="w-full text-xs p-2 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+          />
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setShowUploadModal(false)}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="gradient"
+            size="sm"
+            loading={analyzing}
+            disabled={!file && !resumeText.trim()}
+            onClick={submitUpload}
+          >
+            <FiZap className="mr-1.5" /> Analyze Resume
+          </Button>
+        </div>
+      </div>
+    </div>
+  ) : null
+
   // ---------------------------------------------------------------------------
   // 11. Empty State (No Resumes Found)
   // ---------------------------------------------------------------------------
-  if (!result && history.length === 0 && !showUploadModal) {
+  if (!result) {
     return (
       <div className="max-w-4xl mx-auto space-y-6 pb-12">
+        {error && (
+          <Alert variant="danger" dismissible onDismiss={() => setError("")}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{error}</span>
+              <Button variant="outline" size="sm" onClick={loadHistory}>
+                <FiRefreshCw className="mr-1.5" /> Retry
+              </Button>
+            </div>
+          </Alert>
+        )}
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200">
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
@@ -655,7 +772,7 @@ function ResumeAnalyzer() {
           </div>
           <div className="space-y-1">
             <h3 className="text-base font-bold text-slate-900">
-              No resume analyzed yet.
+              {error ? "Could not load your saved resumes." : "No resume analyzed yet."}
             </h3>
             <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
               Upload your resume to view your ATS score, discover key improvements, and align with your target roles.
@@ -668,6 +785,11 @@ function ResumeAnalyzer() {
             >
               <FiUploadCloud className="mr-1.5" /> Upload Resume
             </Button>
+            {error && (
+              <Button variant="outline" onClick={loadHistory}>
+                <FiRefreshCw className="mr-1.5" /> Retry Load
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={() => navigate("/profile")}
@@ -676,6 +798,8 @@ function ResumeAnalyzer() {
             </Button>
           </div>
         </Card>
+
+        {uploadModalElement}
       </div>
     )
   }
@@ -739,14 +863,14 @@ function ResumeAnalyzer() {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-semibold text-slate-900 truncate max-w-xs sm:max-w-md">
-                  {result.title || result.fileName || "Resume Document"}
+                  {result?.title || result?.fileName || "Resume Document"}
                 </h2>
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
-                  v{result.version || 1}
+                  v{result?.version || 1}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Last analyzed: {result.createdAt ? new Date(result.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "Today"}
+                Last analyzed: {result?.createdAt ? new Date(result.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "Today"}
               </p>
             </div>
           </div>
@@ -1118,9 +1242,9 @@ function ResumeAnalyzer() {
       {/* ----------------------------------------------------------------- */}
       {/* 7. ADVANCED RAG INTELLIGENCE PANELS                               */}
       {/* ----------------------------------------------------------------- */}
-      <ExplainableCriteriaPanel criteriaBreakdown={result.analysis?.criteriaBreakdown || result.ats?.criteriaBreakdown || []} />
+      <ExplainableCriteriaPanel criteriaBreakdown={result?.analysis?.criteriaBreakdown || result?.ats?.criteriaBreakdown || []} />
 
-      <SkillEvidenceBreakdown skillEvidence={result.analysis?.skillEvidence || result.ats?.skillEvidence} />
+      <SkillEvidenceBreakdown skillEvidence={result?.analysis?.skillEvidence || result?.ats?.skillEvidence} />
 
       <JdComparisonPanel result={result} onBenchmarkJd={handleBenchmarkJd} analyzing={analyzing} />
 
@@ -1831,7 +1955,7 @@ function ResumeAnalyzer() {
                 Ask targeted questions about your skills, bullet phrasing, and experience evidence.
               </p>
 
-              <ResumeChat resumeId={result.id} />
+              <ResumeChat resumeId={result?.id} />
             </div>
 
             <div className="pt-4 border-t border-slate-100">
@@ -1848,100 +1972,7 @@ function ResumeAnalyzer() {
         </div>
       )}
 
-      {/* ----------------------------------------------------------------- */}
-      {/* MODAL 7: UPLOAD / REPLACE RESUME MODAL                            */}
-      {/* ----------------------------------------------------------------- */}
-      {showUploadModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl p-6 space-y-4 animate-in fade-in zoom-in duration-150">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
-                  Document Ingestion
-                </span>
-                <h3 className="text-lg font-bold text-slate-900">
-                  {result ? "Replace Resume" : "Upload Resume"}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowUploadModal(false)}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
-              >
-                <FiX className="text-lg" />
-              </button>
-            </div>
-
-            {/* File Dropzone */}
-            <div
-              onClick={() => inputRef.current?.click()}
-              className="border-2 border-dashed border-slate-200 hover:border-indigo-400 rounded-xl p-6 text-center cursor-pointer transition-colors bg-slate-50/50"
-            >
-              <FiUploadCloud className="text-3xl text-indigo-600 mx-auto mb-2" />
-              <p className="text-sm font-semibold text-slate-800">
-                {file ? file.name : "Click to browse or drop resume file"}
-              </p>
-              <p className="text-xs text-slate-400 mt-1">
-                Supports PDF, DOCX, or TXT (up to 10MB)
-              </p>
-              <input
-                ref={inputRef}
-                type="file"
-                accept=".pdf,.docx,.txt"
-                className="hidden"
-                onChange={(e) => selectFile(e.target.files?.[0])}
-              />
-            </div>
-
-            {/* Or Paste Raw Text */}
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700 block">
-                Or Paste Raw Resume Text
-              </label>
-              <textarea
-                rows={4}
-                value={resumeText}
-                onChange={(e) => setResumeText(e.target.value)}
-                placeholder="Paste the raw text of your resume here..."
-                className="w-full text-xs p-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
-              />
-            </div>
-
-            {/* Optional Target Job Description */}
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700 block">
-                Optional Target Job Description
-              </label>
-              <textarea
-                rows={2}
-                value={jobDescriptionInput}
-                onChange={(e) => setJobDescriptionInput(e.target.value)}
-                placeholder="Target job requirements or description..."
-                className="w-full text-xs p-2 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setShowUploadModal(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="gradient"
-                size="sm"
-                loading={analyzing}
-                disabled={!file && !resumeText.trim()}
-                onClick={submitUpload}
-              >
-                <FiZap className="mr-1.5" /> Analyze Resume
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      {uploadModalElement}
     </div>
   )
 }

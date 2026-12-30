@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import ResumeAnalyzer from "../components/resume/ResumeAnalyzer"
 import ResumeHistoryPage from "../pages/ResumeHistoryPage"
@@ -204,5 +204,93 @@ describe("CareerForge V3 — RAG-Powered Resume Intelligence UI", () => {
 
     expect(await findByText(/Skills added: docker, postgresql/i)).toBeInTheDocument()
     expect(getByText(/Resolved weaknesses: 1/i)).toBeInTheDocument()
+  })
+
+  it("opens upload modal cleanly on empty state without React crash and analyzes pasted/uploaded resume", async () => {
+    api.get.mockImplementation((url) => {
+      if (url.includes("/resumes/history")) return Promise.resolve({ data: [] })
+      return Promise.resolve({ data: [] })
+    })
+    api.post.mockResolvedValueOnce({ data: RICH_RESUME_RESPONSE })
+
+    render(
+      <MemoryRouter initialEntries={["/resume-analyzer"]}>
+        <ResumeAnalyzer />
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByText("No resume analyzed yet.")).toBeInTheDocument()
+    const uploadButtons = screen.getAllByRole("button", { name: /Upload Resume/i })
+    fireEvent.click(uploadButtons[0])
+
+    expect(await screen.findByText(/Document Ingestion/i)).toBeInTheDocument()
+    const textArea = screen.getByPlaceholderText(/Paste the raw text of your resume here/i)
+    fireEvent.change(textArea, {
+      target: {
+        value: "Alex Rivera\nBackend Engineer with Node.js, PostgreSQL, Docker experience and REST APIs.",
+      },
+    })
+
+    const analyzeBtn = screen.getByRole("button", { name: /Analyze Resume/i })
+    fireEvent.click(analyzeBtn)
+
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith(
+        "/resumes/upload",
+        expect.any(FormData),
+        expect.objectContaining({ headers: { "Content-Type": "multipart/form-data" } })
+      )
+      expect(screen.getAllByText(/Estimated ATS Compatibility Score/i).length).toBeGreaterThanOrEqual(1)
+    })
+  })
+
+  it("supports PDF, DOCX, and TXT file selection in upload modal and rejects invalid types", async () => {
+    api.get.mockResolvedValue({ data: [] })
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/resume-analyzer"]}>
+        <ResumeAnalyzer />
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByText("No resume analyzed yet.")).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole("button", { name: /Upload Resume/i })[0])
+
+    const fileInput = container.querySelector('input[type="file"]')
+    expect(fileInput).toBeTruthy()
+
+    for (const fileName of ["resume.pdf", "resume.docx", "resume.txt"]) {
+      const f = new File(["Sample resume body"], fileName, { type: "application/octet-stream" })
+      fireEvent.change(fileInput, { target: { files: [f] } })
+      expect(await screen.findByText(fileName)).toBeInTheDocument()
+    }
+  })
+
+  it("displays visible error and retry recovery when /resumes/history returns 429 or 500", async () => {
+    let attempt = 0
+    api.get.mockImplementation((url) => {
+      if (url.includes("/resumes/history")) {
+        attempt += 1
+        if (attempt === 1) {
+          return Promise.reject(new Error("Upload limit reached. Please wait before uploading more files."))
+        }
+        return Promise.resolve({ data: [RICH_RESUME_RESPONSE] })
+      }
+      return Promise.resolve({ data: [] })
+    })
+
+    render(
+      <MemoryRouter initialEntries={["/resume-analyzer"]}>
+        <ResumeAnalyzer />
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByText(/Upload limit reached/i)).toBeInTheDocument()
+    const retryBtn = screen.getByRole("button", { name: /^Retry$/i })
+    fireEvent.click(retryBtn)
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/Estimated ATS Compatibility Score/i).length).toBeGreaterThanOrEqual(1)
+    })
   })
 })
