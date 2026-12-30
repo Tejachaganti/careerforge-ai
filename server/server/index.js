@@ -22,6 +22,9 @@ const jobSearchRoutes =
 const jobAgentRoutes =
   require("./routes/jobAgentRoutes");
 
+const opportunitiesRoutes =
+  require("./routes/opportunitiesRoutes");
+
 const careerAgentRoutes =
   require("./routes/careerAgentRoutes");
 
@@ -138,6 +141,11 @@ app.use(
 app.use(
   "/api/job-agent",
   jobAgentRoutes
+)
+
+app.use(
+  "/api/opportunities",
+  opportunitiesRoutes
 )
 
 app.use(

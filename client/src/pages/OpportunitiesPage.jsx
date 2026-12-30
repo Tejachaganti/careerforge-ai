@@ -2,6 +2,8 @@ import { useSearchParams } from "react-router-dom";
 import PageHeader from "../components/ui/PageHeader";
 import JobTracker from "../components/jobs/JobTracker";
 import SavedJobAlertsPanel from "../components/jobs/SavedJobAlertsPanel";
+import { OpportunityIntelligencePanel } from "../components/jobs/OpportunityIntelligencePanel";
+import { OpportunityPreferencesDrawer } from "../components/jobs/OpportunityPreferencesDrawer";
 import { JobMatchAnalyzerPage } from "./JobMatchAnalyzerPage";
 import { ExternalJobMatchAnalyzer } from "../components/jobs/ExternalJobMatchAnalyzer";
 import { Badge, Button } from "../components/ui/DesignSystem";
@@ -9,7 +11,10 @@ import {
   FiSearch,
   FiTarget,
   FiLayers,
+  FiCpu,
+  FiSliders,
 } from "react-icons/fi";
+import { useState } from "react";
 
 const OPPORTUNITY_TABS = [
   {
@@ -25,6 +30,12 @@ const OPPORTUNITY_TABS = [
     badge: "AI Grounded",
   },
   {
+    id: "intelligence",
+    label: "Intelligence",
+    icon: FiCpu,
+    badge: "Agent",
+  },
+  {
     id: "applications",
     label: "Applications",
     icon: FiLayers,
@@ -34,12 +45,15 @@ const OPPORTUNITY_TABS = [
 
 export function OpportunitiesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
 
-  // 1. Resolve canonical active view: "discover" | "matches" | "applications" | "details"
+  // 1. Resolve canonical active view: "discover" | "matches" | "intelligence" | "applications" | "details"
   const rawView = searchParams.get("view");
   const currentView =
     rawView === "matches"
       ? "matches"
+      : rawView === "intelligence"
+      ? "intelligence"
       : rawView === "applications"
       ? "applications"
       : rawView === "details"
@@ -87,6 +101,12 @@ export function OpportunitiesPage() {
       description:
         "Manage stage progression, review AI-tailored application packages, enforce explicit approval gates, and track interview status.",
     },
+    intelligence: {
+      eyebrow: "AI Job Intelligence Agent",
+      title: "Opportunity Intelligence & Discovery Agent",
+      description:
+        "Verified employer market signals, missing skills telemetry, candidate fit preferences, and automated discovery sweeps without auto-submit.",
+    },
     details: {
       eyebrow: "Opportunity Profile",
       title: "Job Profile & Match Analysis",
@@ -103,7 +123,17 @@ export function OpportunitiesPage() {
         title={headerDetails.title}
         description={headerDetails.description}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="open-preferences-btn"
+              onClick={() => setPreferencesOpen(true)}
+              className="flex items-center gap-1.5"
+            >
+              <FiSliders className="text-indigo-600 text-xs" />
+              Preferences
+            </Button>
             {currentView !== "discover" && (
               <Button
                 variant="outline"
@@ -142,8 +172,8 @@ export function OpportunitiesPage() {
       />
 
       {/* 2. Canonical Top Tab Navigation Bar */}
-      <div className="border-b border-slate-200">
-        <nav className="flex space-x-2 sm:space-x-4 -mb-px" aria-label="Opportunities Navigation">
+      <div className="border-b border-slate-200 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
+        <nav className="flex space-x-2 sm:space-x-4 -mb-px min-w-max" aria-label="Opportunities Navigation">
           {OPPORTUNITY_TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive =
@@ -153,7 +183,7 @@ export function OpportunitiesPage() {
               <button
                 key={tab.id}
                 onClick={() => handleTabChange(tab.id)}
-                className={`flex items-center gap-2 py-3 px-3 sm:px-4 text-xs sm:text-sm font-bold border-b-2 transition-all cursor-pointer ${
+                className={`flex items-center gap-2 py-3 px-3 sm:px-4 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-all cursor-pointer ${
                   isActive
                     ? "border-indigo-600 text-indigo-600"
                     : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
@@ -230,12 +260,50 @@ export function OpportunitiesPage() {
         </div>
       )}
 
-      {/* VIEW C: APPLICATIONS (Pipeline, Stages, Approval Gate) */}
+      {/* VIEW C: INTELLIGENCE & AUTOMATED AGENT */}
+      {currentView === "intelligence" && (
+        <div className="space-y-6">
+          <OpportunityIntelligencePanel
+            onOpenPreferences={() => setPreferencesOpen(true)}
+            onSelectEmployer={(employerName) => {
+              const nextParams = new URLSearchParams(searchParams);
+              nextParams.set("view", "discover");
+              nextParams.set("company", employerName);
+              nextParams.set("officialOnly", "true");
+              setSearchParams(nextParams);
+            }}
+            onSelectJob={(job) => {
+              if (typeof window !== "undefined") {
+                window.__CAREERFORGE_SELECTED_JOB__ = job;
+              }
+              const nextParams = new URLSearchParams(searchParams);
+              nextParams.set("view", "discover");
+              if (job?.id || job?._id || job?.jobKey) {
+                nextParams.set("jobId", String(job.id || job._id || job.jobKey));
+              }
+              if (job?.title) {
+                nextParams.set("q", job.title);
+              }
+              setSearchParams(nextParams);
+            }}
+          />
+        </div>
+      )}
+
+      {/* VIEW D: APPLICATIONS (Pipeline, Stages, Approval Gate) */}
       {currentView === "applications" && (
         <div className="space-y-6">
           <JobTracker mode="applications" />
         </div>
       )}
+
+      <OpportunityPreferencesDrawer
+        isOpen={preferencesOpen}
+        onClose={() => setPreferencesOpen(false)}
+        onSaved={() => {
+          setPreferencesOpen(false);
+        }}
+      />
     </div>
   );
 }

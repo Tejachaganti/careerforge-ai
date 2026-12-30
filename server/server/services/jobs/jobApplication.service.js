@@ -534,18 +534,21 @@ Match Score: ${match?.score || 0}%${questionsPromptBlock}`;
 
       job: {
         title:
-          job.title ||
-          job.role ||
+          normalizedJob.title ||
+          job?.title ||
+          job?.role ||
           null,
 
         company:
-          job.company?.display_name ||
-          job.company ||
+          normalizedJob.company ||
+          job?.company?.display_name ||
+          job?.company ||
           null,
 
         location:
-          job.location?.display_name ||
-          job.location ||
+          normalizedJob.location ||
+          job?.location?.display_name ||
+          job?.location ||
           null,
       },
 

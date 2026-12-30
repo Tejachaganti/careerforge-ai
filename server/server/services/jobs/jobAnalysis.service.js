@@ -74,6 +74,17 @@ function normalizeAnalysis(value) {
         analysis.employmentType || ""
       ).trim(),
 
+    minExperienceYears:
+      Number.isFinite(Number(analysis.minExperienceYears)) && analysis.minExperienceYears !== null
+        ? Number(analysis.minExperienceYears)
+        : null,
+
+    graduationYearEligibility: Array.isArray(analysis.graduationYearEligibility)
+      ? analysis.graduationYearEligibility.map(Number).filter((y) => Number.isInteger(y) && y >= 2020 && y <= 2035)
+      : [],
+
+    mandatorySkills: normalizeArray(analysis.mandatorySkills),
+
     remote:
       Boolean(analysis.remote),
 
@@ -198,10 +209,13 @@ ${compactedDescription}`;
 
 function basicAnalysis(job) {
   const { compactText } = require("./jobTextCompactor");
+  const { extractStructuredJobFields, matchSkillInText } = require("./providers/jobHtmlParser");
   const title = String(job.title || job.role || "").trim();
   const description = String(job.description || "").trim();
   const company = String(job.company?.display_name || job.company || "").trim();
   const location = String(job.location?.display_name || job.location || "").trim();
+
+  const extracted = extractStructuredJobFields({ title, description, location });
 
   const knownSkills = [
     "JavaScript", "TypeScript", "Python", "Java", "C++", "C#", "Ruby", "PHP", "Go", "Rust", "Swift", "Kotlin",
@@ -210,37 +224,49 @@ function basicAnalysis(job) {
     "AWS", "Azure", "GCP", "Docker", "Kubernetes", "Git", "CI/CD", "Linux", "HTML", "CSS", "Tailwind"
   ];
 
+  const fullTextLower = `${title} ${extracted.plainDescription}`.toLowerCase();
   const matchedSkills = [];
   for (const skill of knownSkills) {
-    const regex = new RegExp(`\\b${skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
-    if (regex.test(description) || regex.test(title)) {
+    if (matchSkillInText(fullTextLower, skill)) {
       matchedSkills.push(skill);
     }
   }
 
-  const isRemote = /remote|work from home|wfh/i.test(`${title} ${location} ${description}`);
-  let experienceLevel = "Not specified";
-  const expMatch = description.match(/(\d+[\s-+]*years?(?:\s+of)?(?:\s+experience)?|entry[\s-]level|junior|senior|lead|principal)/i);
-  if (expMatch) {
+  const isRemote = /remote|work from home|wfh/i.test(`${title} ${location} ${extracted.plainDescription}`);
+  let experienceLevel = extracted.experienceRequirements || "Not specified";
+  const expMatch = extracted.plainDescription.match(/(\d+[\s-+]*years?(?:\s+of)?(?:\s+experience)?|entry[\s-]level|junior|fresher|senior|lead|principal)/i);
+  if (expMatch && experienceLevel === "Not specified") {
     experienceLevel = expMatch[1].trim();
   }
 
   return normalizeAnalysis({
     role: title || "Software Professional",
-    summary: compactText(description, 200) || `${title} at ${company || "Target Company"}`,
+    summary: compactText(extracted.plainDescription, 200) || `${title} at ${company || "Target Company"}`,
     requiredSkills: matchedSkills.slice(0, 8),
     preferredSkills: matchedSkills.slice(8, 12),
     technologies: matchedSkills,
     experienceLevel,
-    education: /bachelor|master|degree|computer science/i.test(description) ? "Degree in relevant field preferred" : "Not specified",
+    minExperienceYears: extracted.minExperienceYears,
+    graduationYearEligibility: extracted.graduationYearEligibility,
+    education: extracted.educationRequirements || (/bachelor|master|degree|computer science/i.test(extracted.plainDescription) ? "Degree in relevant field preferred" : "Not specified"),
     responsibilities: [],
-    employmentType: /internship/i.test(description) ? "Internship" : /contract/i.test(description) ? "Contract" : "Full-time",
+    employmentType: extracted.employmentType !== "unspecified"
+      ? extracted.employmentType.replace("_", "-")
+      : /internship/i.test(extracted.plainDescription)
+      ? "Internship"
+      : /contract/i.test(extracted.plainDescription)
+      ? "Contract"
+      : /full[\s-]time/i.test(extracted.plainDescription)
+      ? "Full-time"
+      : "Not specified",
     remote: isRemote,
+    analysisMode: "basic_match",
   });
 }
 
 module.exports = {
   JobAnalysisService,
+  basicAnalysis,
 
   jobAnalysisService:
     new JobAnalysisService(),

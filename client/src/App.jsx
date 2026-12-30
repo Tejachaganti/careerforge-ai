@@ -20,8 +20,17 @@ const OpportunitiesPage = lazy(() => import("./pages/OpportunitiesPage"));
 function RedirectToOpportunities({ defaultView }) {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
+  const rawTab = String(params.get("tab") || "").toLowerCase();
   if (!params.get("view")) {
-    params.set("view", defaultView);
+    if (rawTab === "applications" || rawTab === "pipeline" || rawTab === "tracker") {
+      params.set("view", "applications");
+    } else if (rawTab === "matches" || rawTab === "match") {
+      params.set("view", "matches");
+    } else if (rawTab === "intelligence") {
+      params.set("view", "intelligence");
+    } else {
+      params.set("view", defaultView);
+    }
   }
   return <Navigate to={`/opportunities?${params.toString()}`} replace state={location.state} />;
 }

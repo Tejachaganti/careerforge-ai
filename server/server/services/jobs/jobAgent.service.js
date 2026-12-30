@@ -123,6 +123,10 @@ class JobAgentService {
       "AI_MODEL_NOT_FOUND",
     ]);
 
+    const candidateLocation = context?.profile?.location || context?.location || "";
+    const candidateExperience = context?.profile?.yearsOfExperience ?? context?.yearsOfExperience ?? null;
+    const candidateGraduationYear = context?.profile?.graduationYear ?? context?.graduationYear ?? null;
+
     const evaluateWithFallback = (job, providerCode = null, message = "") => {
       const fallbackAnalysis = basicAnalysis(job);
       const fallbackMatch = this.matchService.match({
@@ -130,6 +134,10 @@ class JobAgentService {
         careerGoal: context.careerGoal,
         jobAnalysis: fallbackAnalysis,
         careerEvidence,
+        candidateLocation,
+        jobLocation: job.location,
+        candidateExperience,
+        candidateGraduationYear,
       });
       return {
         job,
@@ -141,8 +149,11 @@ class JobAgentService {
           ...(providerCode ? { providerCode } : {}),
         },
         eligibility: this.eligibilityService.evaluate({
-          jobAnalysis: fallbackAnalysis,
+          jobAnalysis: { ...fallbackAnalysis, location: job.location },
           match: fallbackMatch,
+          candidateLocation,
+          candidateExperience,
+          candidateGraduationYear,
         }),
         ...(providerCode ? { analysisError: { code: providerCode, message } } : {}),
       };
@@ -196,10 +207,17 @@ class JobAgentService {
           careerGoal: context.careerGoal,
           jobAnalysis: analysis,
           careerEvidence,
+          candidateLocation,
+          jobLocation: job.location,
+          candidateExperience,
+          candidateGraduationYear,
         });
         const eligibility = this.eligibilityService.evaluate({
-          jobAnalysis: analysis,
+          jobAnalysis: { ...analysis, location: job.location },
           match,
+          candidateLocation,
+          candidateExperience,
+          candidateGraduationYear,
         });
         analyzedJobs[index] = {
           job,

@@ -4,14 +4,17 @@ const Job = require('../models/Job')
 
 const allowedStatuses = [
   'Saved',
+  'Preparing',
   'Applied',
+  'Assessment',
   'Interview',
   'Offer',
-  'Rejected'
+  'Rejected',
+  'Withdrawn',
 ]
 
-const validateJobPayload = ({ company, role, status }) => {
-  if (!company || !role) {
+const validateJobPayload = ({ company, role, status }, { partial = false } = {}) => {
+  if (!partial && (!company || !role)) {
     return 'Company and role are required'
   }
 
@@ -37,10 +40,27 @@ const addJob = async (req, res) => {
       role,
       status = 'Saved',
       jobId = '',
+      requisitionId = '',
+      employerDomain = '',
       url = '',
       salary = '',
       source = 'adzuna',
+      sourceVerificationStatus = '',
+      resumeVersion = '',
+      nextAction = '',
+      followUpDate = null,
     } = req.body;
+
+    const { canonicalizeJobUrl } = require('../services/jobs/jobVerification.service');
+    const rawUrl = String(url || '').trim();
+    let validatedUrl = '';
+    if (rawUrl) {
+      const check = canonicalizeJobUrl(rawUrl);
+      if (!check.valid) {
+        return res.status(400).json({ message: check.reason || 'Invalid or unsafe job URL.' });
+      }
+      validatedUrl = check.canonicalUrl;
+    }
 
     const trimmedJobId = String(jobId || '').trim();
     const trimmedCompany = String(company || '').trim();
@@ -70,9 +90,15 @@ const addJob = async (req, res) => {
       role: trimmedRole,
       status,
       jobId: trimmedJobId,
-      url: String(url || '').trim(),
+      requisitionId: String(requisitionId || '').trim(),
+      employerDomain: String(employerDomain || '').trim(),
+      url: validatedUrl,
       salary: String(salary || '').trim(),
       source: String(source || 'adzuna').trim(),
+      sourceVerificationStatus: String(sourceVerificationStatus || '').trim(),
+      resumeVersion: String(resumeVersion || '').trim(),
+      nextAction: String(nextAction || '').trim(),
+      followUpDate: followUpDate ? new Date(followUpDate) : null,
       userId: req.user._id,
     });
 
@@ -125,27 +151,52 @@ const updateJob = async (req, res) => {
       return res.status(400).json({ message: 'Invalid job id' })
     }
 
-    const validationError = validateJobPayload(req.body)
+    const existing = await Job.findOne({ _id: req.params.id, userId: req.user._id })
+    if (!existing) {
+      return res.status(404).json({ message: 'Job not found' })
+    }
+
+    const validationError = validateJobPayload(req.body, { partial: true })
 
     if (validationError) {
       return res.status(400).json({ message: validationError })
     }
 
+    const updates = {}
+    if (req.body.company !== undefined) updates.company = String(req.body.company).trim()
+    if (req.body.role !== undefined) updates.role = String(req.body.role).trim()
+    if (req.body.location !== undefined) updates.location = String(req.body.location || '').trim()
+    if (req.body.notes !== undefined) updates.notes = String(req.body.notes || '').trim()
+    if (req.body.status !== undefined) updates.status = req.body.status
+    if (req.body.resumeVersion !== undefined) updates.resumeVersion = String(req.body.resumeVersion || '').trim()
+    if (req.body.nextAction !== undefined) updates.nextAction = String(req.body.nextAction || '').trim()
+    if (req.body.followUpDate !== undefined) {
+      updates.followUpDate = req.body.followUpDate ? new Date(req.body.followUpDate) : null
+    }
+    if (req.body.requisitionId !== undefined) updates.requisitionId = String(req.body.requisitionId || '').trim()
+    if (req.body.employerDomain !== undefined) updates.employerDomain = String(req.body.employerDomain || '').trim()
+    if (req.body.sourceVerificationStatus !== undefined) {
+      updates.sourceVerificationStatus = String(req.body.sourceVerificationStatus || '').trim()
+    }
+    if (req.body.url !== undefined) {
+      const rawUrl = String(req.body.url || '').trim()
+      if (!rawUrl) {
+        updates.url = ''
+      } else {
+        const { canonicalizeJobUrl } = require('../services/jobs/jobVerification.service')
+        const check = canonicalizeJobUrl(rawUrl)
+        if (!check.valid) {
+          return res.status(400).json({ message: check.reason || 'Invalid or unsafe job URL.' })
+        }
+        updates.url = check.canonicalUrl
+      }
+    }
+
     const updatedJob = await Job.findOneAndUpdate(
       { _id: req.params.id, userId: req.user._id },
-      {
-        company: req.body.company,
-        location: req.body.location || '',
-        notes: req.body.notes || '',
-        role: req.body.role,
-        status: req.body.status || 'Saved',
-      },
+      updates,
       { new: true, runValidators: true },
     )
-
-    if (!updatedJob) {
-      return res.status(404).json({ message: 'Job not found' })
-    }
 
     res.status(200).json(updatedJob)
   } catch (error) {

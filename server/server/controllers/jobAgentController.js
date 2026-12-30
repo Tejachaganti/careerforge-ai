@@ -242,6 +242,7 @@ const updateApplicationStatus = async (req, res) => {
         userId: req.user._id,
         applicationId: req.params.id,
         status: req.body.status,
+        notes: req.body.notes,
       });
 
     return res.status(200).json({

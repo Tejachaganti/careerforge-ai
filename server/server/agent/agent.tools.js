@@ -234,7 +234,7 @@ const TOOL_DEFINITIONS = [
         userId: String(resume.userId || uid),
         hasResume: true,
         resumeId: String(resume._id),
-        documentId: documentId || null,
+        documentId: resume.documentId ? String(resume.documentId) : null,
         fileName: resume.fileName || resume.title || "Resume",
         atsScore: atsResult?.score || resume.ats?.score || null,
         skills: resume.parsedData?.skills || [],
@@ -335,8 +335,11 @@ const TOOL_DEFINITIONS = [
           err.code = "UNAUTHORIZED_RESUME_ACCESS";
           throw err;
         }
-        verifiedResumeSkills = Array.isArray(ownedResume.parsedData?.skills)
-          ? ownedResume.parsedData.skills
+        const rawSk = ownedResume.parsedData?.skills;
+        verifiedResumeSkills = Array.isArray(rawSk)
+          ? rawSk
+          : Array.isArray(rawSk?.allSkills)
+          ? rawSk.allSkills
           : [];
       } else if (
         args.verifiedResume &&
@@ -346,8 +349,11 @@ const TOOL_DEFINITIONS = [
         verifiedResumeSkills = args.verifiedResume.skills;
       } else {
         const latestResume = await resumeRepository.getLatestResume(uid);
-        verifiedResumeSkills = Array.isArray(latestResume?.parsedData?.skills)
-          ? latestResume.parsedData.skills
+        const rawSk = latestResume?.parsedData?.skills;
+        verifiedResumeSkills = Array.isArray(rawSk)
+          ? rawSk
+          : Array.isArray(rawSk?.allSkills)
+          ? rawSk.allSkills
           : [];
       }
 
@@ -435,9 +441,10 @@ const TOOL_DEFINITIONS = [
     timeoutMs: 12000,
     async execute({ userId, args = {} }) {
       const uid = sanitizeUserId(userId);
+      const jobs = Array.isArray(args.jobs) ? args.jobs : [];
       return await jobRecommendationService.recommend({
-        userId: uid,
-        limit: Math.min(Number(args.limit) || 5, 10),
+        jobs,
+        maxRecommendations: Math.min(Number(args.limit) || 5, 10),
       });
     },
   },
@@ -568,7 +575,7 @@ const TOOL_DEFINITIONS = [
     timeoutMs: 8000,
     async execute({ userId }) {
       const uid = sanitizeUserId(userId);
-      return await jobTrackingService.listApplications(uid);
+      return await jobTrackingService.listApplications({ userId: uid });
     },
   },
 

@@ -47,9 +47,18 @@ function normalizeJob(job = {}) {
 
   const contractType = job.contract_type || job.contractType || null;
   const contractTime = job.contract_time || job.contractTime || null;
-  const source = job.source || "adzuna";
+  const source = job.source || job.sourceProvider || "adzuna";
+  const isOfficialAts = ["greenhouse", "lever", "ashby", "smartrecruiters", "workday", "official_career_site"].includes(
+    String(source).toLowerCase()
+  );
 
   let salary = "";
+  const salaryDisclosed =
+    salaryMin !== null ||
+    salaryMax !== null ||
+    Boolean(job.salaryDisclosed) ||
+    Boolean(job.salary && typeof job.salary === "string" && job.salary.trim() && !/^(competitive|not disclosed)$/i.test(job.salary.trim()));
+
   if (salaryMin !== null && salaryMax !== null) {
     salary = salaryMin === salaryMax
       ? `₹${salaryMin.toLocaleString("en-IN")}`
@@ -58,39 +67,51 @@ function normalizeJob(job = {}) {
     salary = `From ₹${salaryMin.toLocaleString("en-IN")}`;
   } else if (salaryMax !== null) {
     salary = `Up to ₹${salaryMax.toLocaleString("en-IN")}`;
-  } else if (job.salary && typeof job.salary === "string") {
+  } else if (job.salary && typeof job.salary === "string" && job.salary.trim()) {
     salary = job.salary.trim();
   } else {
-    salary = "Competitive";
+    salary = isOfficialAts || job.salaryDisclosed === false ? "Not disclosed" : "Competitive";
   }
 
   const lowerText = `${title} ${description} ${location}`.toLowerCase();
-  let workMode = "onsite";
-  if (lowerText.includes("remote") || lowerText.includes("work from home") || lowerText.includes("wfh")) {
-    workMode = "remote";
-  } else if (lowerText.includes("hybrid")) {
-    workMode = "hybrid";
+  let workMode = job.workMode || "onsite";
+  if (!job.workMode) {
+    if (lowerText.includes("remote") || lowerText.includes("work from home") || lowerText.includes("wfh")) {
+      workMode = "remote";
+    } else if (lowerText.includes("hybrid")) {
+      workMode = "hybrid";
+    }
   }
 
-  let experienceLevel = "unspecified";
-  if (/\b(junior|entry|fresher|intern|internship|graduate|associate|0-1|0-2|1-2 years?)\b/i.test(lowerText)) {
-    experienceLevel = "entry";
-  } else if (/\b(senior|lead|principal|staff|architect|director|manager|5\+|6\+|7\+|8\+|10\+ years?)\b/i.test(lowerText)) {
-    experienceLevel = "senior";
-  } else if (/\b(mid|intermediate|experienced|2-5|3-5|3-6 years?)\b/i.test(lowerText)) {
-    experienceLevel = "mid";
+  let experienceLevel = job.experienceLevel || "unspecified";
+  if (!job.experienceLevel) {
+    if (/\b(fresher|entry|junior|intern|internship|graduate|associate|0-1|0-2|1-2 years?)\b/i.test(lowerText)) {
+      experienceLevel = /\bfresher\b/i.test(lowerText) ? "fresher" : "entry";
+    } else if (/\b(senior|lead|principal|staff|architect|director|manager|5\+|6\+|7\+|8\+|10\+ years?)\b/i.test(lowerText)) {
+      experienceLevel = "senior";
+    } else if (/\b(mid|intermediate|experienced|2-5|3-5|3-6 years?)\b/i.test(lowerText)) {
+      experienceLevel = "mid";
+    }
   }
 
   return {
     id,
+    jobKey: job.jobKey || (id ? `${source}:${id}` : ""),
+    requisitionId: job.requisitionId || null,
     title,
     company,
+    employerDomain: job.employerDomain || null,
     location,
     description,
     url,
+    canonicalUrl: job.canonicalUrl || url,
     redirectUrl,
     created,
+    publishedAt: job.publishedAt || created || null,
+    deadlineAt: job.deadlineAt || null,
+    lastVerifiedAt: job.lastVerifiedAt || null,
     salary,
+    salaryDisclosed,
     salaryMin,
     salaryMax,
     salaryCurrency,
@@ -98,8 +119,23 @@ function normalizeJob(job = {}) {
     contractType,
     contractTime,
     workMode,
+    employmentType: job.employmentType || (contractTime === "part_time" ? "part_time" : contractType === "contract" ? "contract" : "unspecified"),
     experienceLevel,
+    minExperienceYears: job.minExperienceYears ?? null,
+    experienceRequirements: job.experienceRequirements || null,
+    educationRequirements: job.educationRequirements || null,
+    graduationYearEligibility: Array.isArray(job.graduationYearEligibility) ? job.graduationYearEligibility : [],
+    requiredSkills: Array.isArray(job.requiredSkills) ? job.requiredSkills : [],
+    preferredSkills: Array.isArray(job.preferredSkills) ? job.preferredSkills : [],
     source,
+    sourceProvider: job.sourceProvider || source,
+    sourceType: job.sourceType || (isOfficialAts ? "official_ats" : "authorized_api_feed"),
+    sourceVerificationStatus:
+      job.sourceVerificationStatus || (isOfficialAts ? "Official Source Verified" : "API Feed (Third-Party Verified Link)"),
+    applicationAvailabilityStatus: job.applicationAvailabilityStatus || "Status Unconfirmed",
+    isExpired: Boolean(job.isExpired),
+    fieldEvidence: job.fieldEvidence || null,
+    verificationHistory: Array.isArray(job.verificationHistory) ? job.verificationHistory : [],
   };
 }
 function basicAnalysis(job) {

@@ -24,6 +24,7 @@ import {
 } from "react-icons/fi";
 import api from "../../services/api";
 import jobAgentService from "../../services/jobAgent.service";
+import opportunitiesService from "../../services/opportunities.service";
 import { useCareerAgent } from "../../hooks/useCareerAgent";
 import { SmartJobFilter } from "./SmartJobFilter";
 import { JobDetailSlideover } from "./JobDetailSlideover";
@@ -39,24 +40,57 @@ import {
 const PIPELINE_STAGES = [
   "All",
   "Saved",
+  "Preparing",
   "Ready for Review",
   "Approved",
-  "Submitted",
+  "Applied",
+  "Assessment",
   "Interview",
   "Offer",
   "Rejected",
+  "Withdrawn",
 ];
 
 const STAGE_TONES = {
   All: "slate",
   Saved: "purple",
+  Preparing: "blue",
   "Ready for Review": "amber",
   Approved: "blue",
+  Applied: "emerald",
   Submitted: "emerald",
+  submitted: "emerald",
+  submission_unsupported: "amber",
+  submission_failed: "rose",
+  Assessment: "indigo",
   Interview: "purple",
   Offer: "emerald",
   Rejected: "rose",
+  Withdrawn: "slate",
 };
+
+const OFFICIAL_EMPLOYER_OPTIONS = [
+  "Groww",
+  "MongoDB",
+  "Rubrik",
+  "Freshworks",
+  "BrowserStack",
+  "PayPal",
+  "CRED",
+  "Twilio",
+  "Datadog",
+  "Meesho",
+  "Bosch Group",
+  "Salesforce",
+  "Stripe",
+  "Cloudflare",
+  "Databricks",
+  "GitLab",
+  "Notion",
+  "Figma",
+  "Linear",
+  "OpenAI",
+];
 
 const POPULAR_SEARCH_CHIPS = [
   "Full Stack Developer",
@@ -73,6 +107,10 @@ const emptyForm = {
   notes: "",
   role: "",
   status: "Saved",
+  url: "",
+  resumeVersion: "",
+  nextAction: "",
+  followUpDate: "",
 };
 
 function formatTimeAgo(dateStr) {
@@ -158,6 +196,15 @@ function JobTracker({ mode }) {
   const [datePosted, setDatePosted] = useState(searchParams.get("datePosted") || "all");
   const [sortBy, setSortBy] = useState(searchParams.get("sort") || searchParams.get("sortBy") || "relevance");
   const [minMatchThreshold, setMinMatchThreshold] = useState(initialMinMatch);
+  const [officialOnly, setOfficialOnly] = useState(searchParams.get("officialOnly") !== "false");
+  const [fresherOnly, setFresherOnly] = useState(searchParams.get("fresherOnly") === "true");
+  const [graduationYear, setGraduationYear] = useState(searchParams.get("graduationYear") || "");
+  const [educationFilter, setEducationFilter] = useState(searchParams.get("education") || "all");
+  const [selectedCompany, setSelectedCompany] = useState(searchParams.get("company") || "");
+  const [jobFamily, setJobFamily] = useState(searchParams.get("jobFamily") || "all");
+  const [hasDeadline, setHasDeadline] = useState(searchParams.get("hasDeadline") === "true");
+  const [searchCoverage, setSearchCoverage] = useState(null);
+  const [pendingAppliedConfirm, setPendingAppliedConfirm] = useState(null);
   const [searchResults, setSearchResults] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState(null);
@@ -286,6 +333,13 @@ function JobTracker({ mode }) {
     const datePost = overrideParams.datePosted !== undefined ? overrideParams.datePosted : datePosted;
     const sortVal = overrideParams.sortBy !== undefined ? overrideParams.sortBy : sortBy;
     const minMatch = overrideParams.minMatch !== undefined ? overrideParams.minMatch : minMatchThreshold;
+    const isOfficial = overrideParams.officialOnly !== undefined ? overrideParams.officialOnly : officialOnly;
+    const isFresher = overrideParams.fresherOnly !== undefined ? overrideParams.fresherOnly : fresherOnly;
+    const gradYear = overrideParams.graduationYear !== undefined ? overrideParams.graduationYear : graduationYear;
+    const eduVal = overrideParams.education !== undefined ? overrideParams.education : educationFilter;
+    const compVal = overrideParams.company !== undefined ? overrideParams.company : selectedCompany;
+    const famVal = overrideParams.jobFamily !== undefined ? overrideParams.jobFamily : jobFamily;
+    const deadlineVal = overrideParams.hasDeadline !== undefined ? overrideParams.hasDeadline : hasDeadline;
     const isRefresh = Boolean(overrideParams.refresh);
 
     // Cancel in-flight requests
@@ -315,8 +369,61 @@ function JobTracker({ mode }) {
         if (datePost && datePost !== "all") next.set("datePosted", datePost); else next.delete("datePosted");
         if (minMatch) next.set("minMatch", String(minMatch)); else next.delete("minMatch");
         if (sortVal && sortVal !== "relevance") next.set("sort", sortVal); else next.delete("sort");
+        if (isOfficial) next.set("officialOnly", "true"); else next.delete("officialOnly");
+        if (isFresher) next.set("fresherOnly", "true"); else next.delete("fresherOnly");
+        if (gradYear) next.set("graduationYear", String(gradYear)); else next.delete("graduationYear");
+        if (eduVal && eduVal !== "all") next.set("education", eduVal); else next.delete("education");
+        if (compVal) next.set("company", compVal); else next.delete("company");
+        if (famVal && famVal !== "all") next.set("jobFamily", famVal); else next.delete("jobFamily");
+        if (deadlineVal) next.set("hasDeadline", "true"); else next.delete("hasDeadline");
         return next;
       }, { replace: true });
+
+      // 0. Try unified verifiable Official ATS hub first when live backend returns real provider data
+      try {
+        const unifiedData = await opportunitiesService.searchOpportunities({
+          q: q || (compVal ? "" : userTargetRole) || "",
+          location: loc || "",
+          company: compVal || "",
+          jobFamily: famVal && famVal !== "all" ? famVal : "",
+          workMode: wm,
+          experienceLevel: exp,
+          fresherOnly: isFresher,
+          graduationYear: gradYear || undefined,
+          education: eduVal,
+          employmentType: empType,
+          datePosted: datePost,
+          minMatch,
+          officialOnly: isOfficial,
+          hasDeadline: deadlineVal,
+          sortBy: sortVal === "match" ? "fit" : sortVal,
+          refresh: isRefresh,
+          page: 1,
+          limit: 20,
+          signal: abortControllerRef.current.signal,
+        });
+
+        if (unifiedData && (unifiedData.jobs?.length > 0 || unifiedData.providerSummary || unifiedData.summary)) {
+          const unifiedList = (unifiedData.jobs || []).map((j) => ({
+            ...j,
+            id: j.id || j._id || j.jobKey,
+            source: j.source || (j.sourceType === "official_ats" ? j.sourceProvider || j.atsType : "adzuna"),
+          }));
+          setSearchMode("unified");
+          setSearchResults(unifiedList);
+          setSearchCoverage(unifiedData.coverage || null);
+          setTotalResults(unifiedData.pagination?.total ?? unifiedData.total ?? unifiedList.length);
+          setLastRefreshed(unifiedData.coverage?.lastSuccessfulRefresh || unifiedData.lastRefreshed || new Date().toISOString());
+          setIsLiveResult(true);
+          setIsCachedResult(false);
+          return;
+        }
+      } catch (unifiedErr) {
+        if (unifiedErr?.name === "AbortError" || unifiedErr?.name === "CanceledError" || unifiedErr?.code === "ERR_CANCELED") {
+          throw unifiedErr;
+        }
+        // Gracefully fall through to legacy endpoints if /opportunities/search is unmocked in isolated unit tests
+      }
 
       // 1. Try JobAgent matcher first with a 300ms timeout (covers unit test mocks like section 31, bypassed on live refresh)
       if (!isRefresh) {
@@ -374,23 +481,21 @@ function JobTracker({ mode }) {
       // 2. Direct searchLiveJobs using backend provider
       setSearchMode("direct");
       const fallbackQuery = q || userTargetRole || "software engineer";
-      const liveData = await jobAgentService.searchLiveJobs(
-        {
-          q: fallbackQuery,
-          query: fallbackQuery,
-          location: loc || "",
-          workMode: wm,
-          experienceLevel: exp,
-          employmentType: empType,
-          datePosted: datePost,
-          sortBy: sortVal,
-          minMatch,
-          refresh: isRefresh,
-          page: 1,
-          limit: 20,
-        },
-        abortControllerRef.current.signal
-      );
+      const liveData = await jobAgentService.searchLiveJobs({
+        q: fallbackQuery,
+        query: fallbackQuery,
+        location: loc || "",
+        workMode: wm,
+        experienceLevel: exp,
+        employmentType: empType,
+        datePosted: datePost,
+        sortBy: sortVal,
+        minMatch,
+        refresh: isRefresh,
+        page: 1,
+        limit: 20,
+        signal: abortControllerRef.current.signal,
+      });
 
       const jobList = (liveData?.jobs || []).map((j) => ({
         ...j,
@@ -415,9 +520,9 @@ function JobTracker({ mode }) {
     }
   };
 
-  // Initial search trigger if search query passed via URL
+  // Initial search trigger if search query or verified filters passed via URL
   useEffect(() => {
-    if (!initialQuery && !initialLoc && !initialMinMatch) return;
+    if (!initialQuery && !initialLoc && !initialMinMatch && !selectedCompany && !officialOnly && !fresherOnly) return;
     let active = true;
     Promise.resolve().then(() => {
       if (active) {
@@ -425,6 +530,9 @@ function JobTracker({ mode }) {
           query: initialQuery,
           location: initialLoc,
           minMatch: initialMinMatch,
+          company: selectedCompany,
+          officialOnly,
+          fresherOnly,
         });
       }
     });
@@ -538,6 +646,9 @@ function JobTracker({ mode }) {
         status: "Saved",
         notes: job.description ? `Description: ${job.description.slice(0, 180)}...` : "",
         jobId: targetJobId,
+        requisitionId: String(job.requisitionId || "").trim(),
+        employerDomain: String(job.employerDomain || "").trim(),
+        sourceVerificationStatus: String(job.verificationStatus || "").trim(),
         url: String(job.url || job.redirectUrl || "").trim(),
         salary: String(job.salary || "").trim(),
         source: String(job.source || "adzuna").trim(),
@@ -674,12 +785,16 @@ function JobTracker({ mode }) {
         const filterNormalized = pipelineStageFilter.toLowerCase().replace(/[_\s]+/g, "_");
 
         if (filterNormalized === "saved" && itemStatus !== "saved") return false;
+        if (filterNormalized === "preparing" && itemStatus !== "preparing") return false;
         if (filterNormalized === "ready_for_review" && itemStatus !== "ready_for_review" && itemStatus !== "draft") return false;
         if (filterNormalized === "approved" && itemStatus !== "approved") return false;
-        if (filterNormalized === "submitted" && itemStatus !== "submitted" && itemStatus !== "applied") return false;
+        if (filterNormalized === "applied" && itemStatus !== "applied") return false;
+        if (filterNormalized === "submitted" && itemStatus !== "submitted") return false;
+        if (filterNormalized === "assessment" && itemStatus !== "assessment") return false;
         if (filterNormalized === "interview" && itemStatus !== "interview") return false;
         if (filterNormalized === "offer" && itemStatus !== "offer") return false;
         if (filterNormalized === "rejected" && itemStatus !== "rejected") return false;
+        if (filterNormalized === "withdrawn" && itemStatus !== "withdrawn") return false;
       }
 
       // Apply search term filter
@@ -724,17 +839,24 @@ function JobTracker({ mode }) {
 
     trackedJobs.forEach((j) => {
       if (j.status === "Saved") counts.Saved = (counts.Saved || 0) + 1;
+      else if (j.status === "Preparing") counts.Preparing = (counts.Preparing || 0) + 1;
+      else if (j.status === "Assessment") counts.Assessment = (counts.Assessment || 0) + 1;
       else if (j.status === "Interview") counts.Interview = (counts.Interview || 0) + 1;
       else if (j.status === "Offer") counts.Offer = (counts.Offer || 0) + 1;
       else if (j.status === "Rejected") counts.Rejected = (counts.Rejected || 0) + 1;
-      else if (j.status === "Applied") counts.Submitted = (counts.Submitted || 0) + 1;
+      else if (j.status === "Withdrawn") counts.Withdrawn = (counts.Withdrawn || 0) + 1;
+      else if (j.status === "Applied") {
+        counts.Applied = (counts.Applied || 0) + 1;
+      }
     });
 
     applications.forEach((a) => {
       const st = a.status;
       if (st === "ready_for_review" || st === "draft") counts["Ready for Review"] = (counts["Ready for Review"] || 0) + 1;
       else if (st === "approved") counts.Approved = (counts.Approved || 0) + 1;
-      else if (st === "submitted") counts.Submitted = (counts.Submitted || 0) + 1;
+      else if (st === "submitted") {
+        counts.Submitted = (counts.Submitted || 0) + 1;
+      }
       else if (st === "interview") counts.Interview = (counts.Interview || 0) + 1;
       else if (st === "offer") counts.Offer = (counts.Offer || 0) + 1;
       else if (st === "rejected") counts.Rejected = (counts.Rejected || 0) + 1;
@@ -744,21 +866,37 @@ function JobTracker({ mode }) {
   }, [trackedJobs, applications]);
 
   // Pipeline Item Actions
-  const handleQuickStatusChange = async (item, newStatus) => {
+  const executeQuickStatusChange = async (item, newStatus) => {
     try {
-      if (item.applicationId) {
-        await jobAgentService.updateStatus(item.applicationId, newStatus);
+      if (item.applicationId && ["ready_for_review", "approved", "submitted", "interview", "offer", "rejected"].includes(newStatus.toLowerCase())) {
+        const mappedAppStatus = newStatus === "Applied" ? "submitted" : newStatus.toLowerCase();
+        await jobAgentService.updateStatus(item.applicationId, mappedAppStatus);
       }
       if (item.rawJob) {
+        const mappedJobStatus =
+          newStatus === "ready_for_review" || newStatus === "approved"
+            ? "Preparing"
+            : newStatus === "submitted"
+            ? "Applied"
+            : newStatus;
         await api.put(`/jobs/${item.rawJob._id}`, {
           ...item.rawJob,
-          status: newStatus === "ready_for_review" ? "Saved" : newStatus === "approved" ? "Saved" : newStatus === "submitted" ? "Applied" : newStatus,
+          status: mappedJobStatus,
         });
       }
+      setPendingAppliedConfirm(null);
       await fetchPipelineData();
     } catch (err) {
       console.error("Failed to update status:", err);
     }
+  };
+
+  const handleQuickStatusChange = async (item, newStatus) => {
+    if (newStatus === "Applied" || newStatus === "submitted") {
+      setPendingAppliedConfirm({ itemId: item.id, targetStatus: newStatus });
+      return;
+    }
+    await executeQuickStatusChange(item, newStatus);
   };
 
   const handleDeletePipelineItem = async (item) => {
@@ -784,6 +922,10 @@ function JobTracker({ mode }) {
       notes: item.rawJob.notes || "",
       role: item.rawJob.role || "",
       status: item.rawJob.status || "Saved",
+      url: item.rawJob.url || "",
+      resumeVersion: item.rawJob.resumeVersion || "",
+      nextAction: item.rawJob.nextAction || "",
+      followUpDate: item.rawJob.followUpDate ? String(item.rawJob.followUpDate).slice(0, 10) : "",
     });
     setEditingId(item.rawJob._id);
     setShowAddModal(true);
@@ -863,7 +1005,7 @@ function JobTracker({ mode }) {
             title="Jobs Found"
             value={metrics.jobsFound}
             subtitle="Matching discovery search"
-            badgeText={searchMode === "agent" ? "AI Scored" : "Direct"}
+            badgeText={searchMode === "unified" ? "Official + AI" : searchMode === "agent" ? "AI Scored" : "Direct"}
             badgeTone="blue"
           />
           <StatCard
@@ -905,7 +1047,7 @@ function JobTracker({ mode }) {
             title="Jobs Found"
             value={metrics.jobsFound}
             subtitle="Matching discovery search"
-            badgeText={searchMode === "agent" ? "AI Scored" : "Direct"}
+            badgeText={searchMode === "unified" ? "Official + AI" : searchMode === "agent" ? "AI Scored" : "Direct"}
             badgeTone="blue"
             onClick={() => handleWorkspaceTabChange("discover")}
           />
@@ -1087,13 +1229,13 @@ function JobTracker({ mode }) {
               </div>
 
               {/* Location */}
-              <div className="relative sm:col-span-3">
+              <div className="relative sm:col-span-2">
                 <FiMapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm" />
                 <input
                   type="text"
                   value={locationInput}
                   onChange={(e) => setLocationInput(e.target.value)}
-                  placeholder="Location (e.g. Remote, Bangalore, Delhi)"
+                  placeholder="Location (e.g. Remote, Bangalore)"
                   className="w-full rounded-xl border border-slate-200 pl-10 pr-4 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white"
                 />
               </div>
@@ -1108,7 +1250,7 @@ function JobTracker({ mode }) {
                     setWorkMode(next ? "remote" : "all");
                     performSearch({ remote: next, workMode: next ? "remote" : "all" });
                   }}
-                  className={`w-full py-2 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                  className={`w-full py-2 px-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition flex items-center justify-center gap-1.5 cursor-pointer ${
                     remoteOnly
                       ? "bg-indigo-50 border-indigo-300 text-indigo-700"
                       : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
@@ -1120,12 +1262,12 @@ function JobTracker({ mode }) {
               </div>
 
               {/* Actions: Search & Refresh */}
-              <div className="sm:col-span-3 flex items-center gap-2">
+              <div className="sm:col-span-4 flex items-center gap-2">
                 <Button
                   type="submit"
                   variant="primary"
                   size="md"
-                  className="flex-1"
+                  className="flex-1 whitespace-nowrap"
                   disabled={searchLoading}
                 >
                   {searchLoading ? (
@@ -1145,8 +1287,8 @@ function JobTracker({ mode }) {
                   size="md"
                   onClick={() => performSearch({ refresh: true })}
                   disabled={searchLoading || isRefreshing}
-                  title="Fetch fresh live opportunities from Adzuna"
-                  className="text-slate-700 hover:text-indigo-600 border-slate-200 shrink-0"
+                  title="Fetch fresh live opportunities from verified ATS & Adzuna"
+                  className="text-slate-700 hover:text-indigo-600 border-slate-200 shrink-0 whitespace-nowrap"
                 >
                   <FiRefreshCw className={`text-xs ${isRefreshing ? "animate-spin text-indigo-600" : ""}`} />
                   <span className="hidden lg:inline ml-1">{isRefreshing ? "Refreshing..." : "Refresh"}</span>
@@ -1250,15 +1392,139 @@ function JobTracker({ mode }) {
                   className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none hover:border-slate-300 cursor-pointer"
                 >
                   <option value="relevance">Sort: Relevance</option>
+                  <option value="fit">Sort: Best AI Fit</option>
+                  <option value="eligibility">Sort: Eligible First</option>
                   <option value="newest">Sort: Newest</option>
+                  <option value="closing_soon">Sort: Closing Soon</option>
                   <option value="match">Sort: Match Score</option>
                   <option value="salary">Sort: Salary</option>
                 </select>
+
+                {/* Official Source Only */}
+                <button
+                  type="button"
+                  data-testid="filter-official-only"
+                  onClick={() => {
+                    const next = !officialOnly;
+                    setOfficialOnly(next);
+                    performSearch({ officialOnly: next });
+                  }}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
+                    officialOnly
+                      ? "bg-emerald-50 border-emerald-300 text-emerald-700"
+                      : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {officialOnly ? "✓ Verified Official ATS" : "Official ATS Only"}
+                </button>
+
+                {/* Fresher / New Grad Only */}
+                <button
+                  type="button"
+                  data-testid="filter-fresher-only"
+                  onClick={() => {
+                    const next = !fresherOnly;
+                    setFresherOnly(next);
+                    performSearch({ fresherOnly: next });
+                  }}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
+                    fresherOnly
+                      ? "bg-indigo-50 border-indigo-300 text-indigo-700"
+                      : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {fresherOnly ? "✓ Fresher / New Grad" : "Fresher / New Grad"}
+                </button>
+
+                {/* Graduation Year */}
+                <select
+                  data-testid="filter-graduation-year"
+                  value={graduationYear}
+                  onChange={(e) => {
+                    setGraduationYear(e.target.value);
+                    performSearch({ graduationYear: e.target.value });
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none hover:border-slate-300 cursor-pointer"
+                >
+                  <option value="">Any Grad Year</option>
+                  <option value="2024">2024 Batch</option>
+                  <option value="2025">2025 Batch</option>
+                  <option value="2026">2026 Batch</option>
+                  <option value="2027">2027 Batch</option>
+                  <option value="2028">2028 Batch</option>
+                </select>
+
+                {/* Official Employer Filter */}
+                <select
+                  data-testid="filter-company"
+                  value={selectedCompany}
+                  onChange={(e) => {
+                    setSelectedCompany(e.target.value);
+                    performSearch({ company: e.target.value });
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none hover:border-slate-300 cursor-pointer"
+                >
+                  <option value="">All Official &amp; Market Companies</option>
+                  {OFFICIAL_EMPLOYER_OPTIONS.map((emp) => (
+                    <option key={emp} value={emp}>
+                      {emp} (Official ATS)
+                    </option>
+                  ))}
+                </select>
+
+                {/* Role Domain / Family */}
+                <select
+                  data-testid="filter-job-family"
+                  value={jobFamily}
+                  onChange={(e) => {
+                    setJobFamily(e.target.value);
+                    performSearch({ jobFamily: e.target.value });
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none hover:border-slate-300 cursor-pointer"
+                >
+                  <option value="all">All Role Domains</option>
+                  <option value="software_engineering">Software Engineering</option>
+                  <option value="fullstack">Full Stack</option>
+                  <option value="frontend">Frontend</option>
+                  <option value="backend">Backend</option>
+                  <option value="qa_testing">QA &amp; Testing</option>
+                  <option value="ai_ml">AI &amp; ML</option>
+                </select>
+
+                {/* Education */}
+                <select
+                  data-testid="filter-education"
+                  value={educationFilter}
+                  onChange={(e) => {
+                    setEducationFilter(e.target.value);
+                    performSearch({ education: e.target.value });
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none hover:border-slate-300 cursor-pointer"
+                >
+                  <option value="all">Any Degree</option>
+                  <option value="btech">B.Tech / B.E.</option>
+                  <option value="mca">MCA</option>
+                  <option value="bachelors">Bachelor&apos;s</option>
+                  <option value="masters">Master&apos;s / M.Tech</option>
+                  <option value="mba">MBA</option>
+                  <option value="phd">PhD</option>
+                </select>
               </div>
 
-              {/* Popular Role Chips */}
+              {/* Popular Role & India Quick Chips */}
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-slate-400">Popular:</span>
+                <span className="text-[11px] font-semibold text-slate-400">Quick:</span>
+                <button
+                  type="button"
+                  data-testid="quick-india-chip"
+                  onClick={() => {
+                    setLocationInput("India");
+                    performSearch({ location: "India" });
+                  }}
+                  className="px-2.5 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition cursor-pointer"
+                >
+                  India Roles
+                </button>
                 {POPULAR_SEARCH_CHIPS.slice(0, 3).map((chip) => (
                   <button
                     key={chip}
@@ -1272,9 +1538,73 @@ function JobTracker({ mode }) {
             </div>
 
             {/* Active Filter Chips & Clear All */}
-            {(searchQuery || locationInput || (workMode && workMode !== "all") || (experienceLevel && experienceLevel !== "all") || (employmentType && employmentType !== "all") || (datePosted && datePosted !== "all") || minMatchThreshold || (sortBy && sortBy !== "relevance")) && (
+            {(searchQuery || locationInput || (workMode && workMode !== "all") || (experienceLevel && experienceLevel !== "all") || (employmentType && employmentType !== "all") || (datePosted && datePosted !== "all") || minMatchThreshold || officialOnly || fresherOnly || graduationYear || (educationFilter && educationFilter !== "all") || selectedCompany || hasDeadline || (sortBy && sortBy !== "relevance")) && (
               <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100/80 text-xs">
                 <span className="text-[11px] font-bold text-slate-400">Active Filters:</span>
+
+                {officialOnly && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+                    Verified Official ATS Only
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOfficialOnly(false);
+                        performSearch({ officialOnly: false });
+                      }}
+                      className="hover:text-emerald-900 cursor-pointer ml-0.5"
+                    >
+                      <FiX className="text-xs" />
+                    </button>
+                  </span>
+                )}
+
+                {fresherOnly && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold">
+                    Fresher / New Grad
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFresherOnly(false);
+                        performSearch({ fresherOnly: false });
+                      }}
+                      className="hover:text-indigo-900 cursor-pointer ml-0.5"
+                    >
+                      <FiX className="text-xs" />
+                    </button>
+                  </span>
+                )}
+
+                {selectedCompany && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold">
+                    Company: {selectedCompany}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCompany("");
+                        performSearch({ company: "" });
+                      }}
+                      className="hover:text-indigo-900 cursor-pointer ml-0.5"
+                    >
+                      <FiX className="text-xs" />
+                    </button>
+                  </span>
+                )}
+
+                {graduationYear && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold">
+                    Batch: {graduationYear}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGraduationYear("");
+                        performSearch({ graduationYear: "" });
+                      }}
+                      className="hover:text-indigo-900 cursor-pointer ml-0.5"
+                    >
+                      <FiX className="text-xs" />
+                    </button>
+                  </span>
+                )}
 
                 {searchQuery && (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-semibold">
@@ -1416,6 +1746,13 @@ function JobTracker({ mode }) {
                     setEmploymentType("all");
                     setDatePosted("all");
                     setMinMatchThreshold(null);
+                    setOfficialOnly(false);
+                    setFresherOnly(false);
+                    setGraduationYear("");
+                    setEducationFilter("all");
+                    setSelectedCompany("");
+                    setJobFamily("all");
+                    setHasDeadline(false);
                     setSortBy("relevance");
                     performSearch({
                       query: "",
@@ -1426,6 +1763,13 @@ function JobTracker({ mode }) {
                       employmentType: "all",
                       datePosted: "all",
                       minMatch: null,
+                      officialOnly: false,
+                      fresherOnly: false,
+                      graduationYear: "",
+                      education: "all",
+                      company: "",
+                      jobFamily: "all",
+                      hasDeadline: false,
                       sortBy: "relevance",
                     });
                   }}
@@ -1572,7 +1916,8 @@ function JobTracker({ mode }) {
                   </span>
                   {isLiveResult ? (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-[10px] font-bold text-emerald-700 border border-emerald-200">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> Live Adzuna API
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />{" "}
+                      {searchMode === "unified" ? "Verified Official ATS + Market Feed" : "Live Adzuna API"}
                     </span>
                   ) : isCachedResult ? (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600 border border-slate-200">
@@ -1582,6 +1927,11 @@ function JobTracker({ mode }) {
                   <span className="text-[11px] text-slate-400 flex items-center gap-1">
                     <FiClock className="text-xs" /> Last refreshed: {formatTimeRefreshed(lastRefreshed)}
                   </span>
+                  {searchCoverage && (
+                    <span className="text-[11px] text-slate-500 font-medium">
+                      • {searchCoverage.ownershipVerifiedBoards}/{searchCoverage.boardsQueried} verified boards • {searchCoverage.indiaRelevantRoles} India • {searchCoverage.fresherGraduateRoles} fresher/grad
+                    </span>
+                  )}
                 </div>
 
                 <button
@@ -1591,6 +1941,22 @@ function JobTracker({ mode }) {
                   View Applications Pipeline ({trackedJobs.length + applications.length}) →
                 </button>
               </div>
+
+              {searchCoverage?.incompleteSearch && (
+                <div
+                  data-testid="provider-incomplete-banner"
+                  className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2 text-xs text-amber-800 flex items-center gap-2"
+                >
+                  <FiAlertCircle className="text-amber-600 shrink-0" />
+                  <span>
+                    Partial coverage: {searchCoverage.providerFailures.length} official employer board(s) unavailable or rate-limited (
+                    {searchCoverage.providerFailures
+                      .map((f) => `${f.employer}${f.error ? ` [${String(f.error).slice(0, 48)}]` : ""}`)
+                      .join(", ")}
+                    ).{searchCoverage.lastSuccessfulRefresh ? ` Last verified refresh: ${formatTimeRefreshed(searchCoverage.lastSuccessfulRefresh)}.` : ""} Other verified boards remain accurate without fabricated fallbacks.
+                  </span>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {searchResults.map((job, idx) => {
@@ -1692,9 +2058,16 @@ function JobTracker({ mode }) {
                         </div>
 
                         {/* Salary & Source Meta */}
-                        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 pt-1">
+                        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 pt-1 gap-1.5 flex-wrap">
                           <span className="flex items-center gap-1 text-slate-700">
-                            {job.salary ? (
+                            {job.salary && job.salary !== "Competitive" && job.salary !== "Not disclosed" ? (
+                              <>
+                                <FiAward className="text-indigo-600 text-xs" />
+                                {job.salary}
+                              </>
+                            ) : job.sourceType === "official_ats" ? (
+                              <span className="text-slate-400 font-normal">Salary: Not disclosed</span>
+                            ) : job.salary ? (
                               <>
                                 <FiAward className="text-indigo-600 text-xs" />
                                 {job.salary}
@@ -1705,16 +2078,72 @@ function JobTracker({ mode }) {
                                 {postedAgo}
                               </>
                             ) : (
-                              <span className="text-slate-400 font-normal">Active Opportunity</span>
+                              <span className="text-slate-400 font-normal">Not disclosed</span>
                             )}
                           </span>
-                          <span className="uppercase tracking-wider text-[10px] text-slate-400 flex items-center gap-1">
-                            {postedAgo && job.salary && (
-                              <span className="text-slate-300 font-normal">{postedAgo} •</span>
+                          <span className="uppercase tracking-wider text-[10px] flex items-center gap-1 flex-wrap">
+                            {postedAgo && (
+                              <span className="text-slate-400 font-normal">{postedAgo} •</span>
                             )}
-                            {job.source === "adzuna" ? "Adzuna" : "Verified Source"}
+                            {job.sourceType === "official_ats" ? (
+                              <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
+                                Official ATS ({job.atsType || job.source})
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">
+                                {job.source === "adzuna" ? "Adzuna" : job.source || "External"}
+                              </span>
+                            )}
                           </span>
                         </div>
+
+                        {/* Verification & Eligibility Badges */}
+                        {(job.eligibility?.eligibilityLabel || job.verificationStatus || job.applicationAvailabilityStatus || job.deadlineAt) && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {job.eligibility?.eligibilityLabel && (
+                              <Badge tone={job.eligibility?.eligible ? "emerald" : "amber"} size="xs">
+                                {job.eligibility.eligibilityLabel}
+                              </Badge>
+                            )}
+                            {(job.verificationStatus || job.applicationAvailabilityStatus) && (() => {
+                              const statusVal = job.verificationStatus || job.applicationAvailabilityStatus;
+                              const closed = statusVal === "closed" || statusVal === "Expired/Withdrawn" || statusVal === "Closed";
+                              const confirmed =
+                                statusVal === "open_confirmed" ||
+                                statusVal === "Open Confirmed" ||
+                                statusVal === "Accepting Applications";
+                              const synced = statusVal === "official_board_synced" || job.sourceType === "official_ats";
+                              return (
+                                <Badge
+                                  tone={closed ? "rose" : confirmed ? "emerald" : "slate"}
+                                  size="xs"
+                                >
+                                  {closed
+                                    ? "Closed"
+                                    : confirmed
+                                    ? "Open Confirmed"
+                                    : synced
+                                    ? "ATS Verified"
+                                    : "Status Unconfirmed"}
+                                </Badge>
+                              );
+                            })()}
+                            {job.deadlineAt && (
+                              <Badge tone="blue" size="xs">
+                                Due {String(job.deadlineAt).slice(0, 10)}
+                              </Badge>
+                            )}
+                          </div>
+                        )}
+
+                        {(job.explanation?.eligibilityReasons?.[0] || job.eligibility?.reasons?.[0]) && (
+                          <p
+                            data-testid="job-card-eligibility-summary"
+                            className="text-[11px] text-slate-600 line-clamp-1 font-medium"
+                          >
+                            {job.explanation?.eligibilityReasons?.[0] || job.eligibility?.reasons?.[0]}
+                          </p>
+                        )}
 
                         {/* Required / Target Skills */}
                         {Array.isArray(job.skills) && job.skills.length > 0 && (
@@ -1860,9 +2289,17 @@ function JobTracker({ mode }) {
             </div>
           ) : (
             <EmptyState
-              title={hasSearched ? "No matching opportunities found" : "Discover Open Opportunities"}
+              title={
+                searchCoverage?.incompleteSearch
+                  ? "Search incomplete due to provider failure"
+                  : hasSearched
+                  ? "No matching opportunities found"
+                  : "Discover Open Opportunities"
+              }
               description={
-                hasSearched
+                searchCoverage?.incompleteSearch
+                  ? `${searchCoverage.providerFailures.length} official employer board(s) timed out or failed (${searchCoverage.providerFailures.map((f) => f.employer).join(", ")}), and remaining reachable boards returned 0 matching active jobs. Retry refresh shortly.`
+                  : hasSearched
                   ? "Try broadening your keywords, clearing filters, or switching location."
                   : "Search for tech roles matching your profile or enter natural language criteria to begin discovery."
               }
@@ -2006,24 +2443,78 @@ function JobTracker({ mode }) {
                           {item.notes}
                         </p>
                       )}
+                      {(item.rawJob?.nextAction || item.rawJob?.followUpDate) && (
+                        <div className="text-[11px] text-indigo-700 bg-indigo-50/70 border border-indigo-100 px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2">
+                          <span className="truncate font-semibold">
+                            {item.rawJob.nextAction || "Scheduled Follow-up"}
+                          </span>
+                          {item.rawJob.followUpDate && (
+                            <span className="shrink-0 font-mono text-[10px]">
+                              {String(item.rawJob.followUpDate).slice(0, 10)}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
+
+                    {/* Explicit Confirmation before marking Applied */}
+                    {pendingAppliedConfirm && pendingAppliedConfirm.itemId === item.id && (
+                      <div
+                        data-testid="confirm-applied-box"
+                        className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900 space-y-2"
+                      >
+                        <p className="font-semibold">
+                          Confirm you have manually submitted this application externally?
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="primary"
+                            size="xs"
+                            data-testid="confirm-applied-btn"
+                            onClick={() => executeQuickStatusChange(item, pendingAppliedConfirm.targetStatus)}
+                          >
+                            Confirm Applied
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            onClick={() => setPendingAppliedConfirm(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Footer Controls */}
                     <div className="pt-3 border-t border-slate-100 flex flex-col gap-2">
                       <div className="flex items-center justify-between gap-2 text-xs">
                         {/* Quick Stage Selector */}
                         <select
+                          aria-label={`Application status for ${item.role}`}
                           value={item.status}
                           onChange={(e) => handleQuickStatusChange(item, e.target.value)}
                           className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 outline-none hover:border-slate-300 focus:border-indigo-500 cursor-pointer"
                         >
                           <option value="Saved">Saved</option>
+                          <option value="Preparing">Preparing</option>
                           <option value="ready_for_review">Ready for Review</option>
                           <option value="approved">Approved</option>
-                          <option value="submitted">Submitted</option>
+                          <option value="submission_unsupported" disabled>
+                            External Portal Required (Unsupported Auto-Submit)
+                          </option>
+                          <option value="submission_failed" disabled>
+                            Submission Failed
+                          </option>
+                          <option value="Applied">Applied</option>
+                          <option value="submitted" disabled={item.applicationId && item.status !== "submitted"}>
+                            Submitted
+                          </option>
+                          <option value="Assessment">Assessment</option>
                           <option value="Interview">Interview</option>
                           <option value="Offer">Offer</option>
                           <option value="Rejected">Rejected</option>
+                          <option value="Withdrawn">Withdrawn</option>
                         </select>
 
                         <div className="flex items-center gap-1">
@@ -2232,11 +2723,60 @@ function JobTracker({ mode }) {
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-900 outline-none focus:ring-2 focus:ring-indigo-600"
                 >
                   <option value="Saved">Saved</option>
+                  <option value="Preparing">Preparing</option>
                   <option value="Applied">Applied</option>
+                  <option value="Assessment">Assessment</option>
                   <option value="Interview">Interview</option>
                   <option value="Offer">Offer</option>
                   <option value="Rejected">Rejected</option>
+                  <option value="Withdrawn">Withdrawn</option>
                 </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Next Action</label>
+                  <input
+                    name="nextAction"
+                    value={formData.nextAction || ""}
+                    onChange={(e) => setFormData({ ...formData, nextAction: e.target.value })}
+                    placeholder="e.g. Follow up recruiter"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-900 outline-none focus:ring-2 focus:ring-indigo-600"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Follow-up Date</label>
+                  <input
+                    type="date"
+                    name="followUpDate"
+                    value={formData.followUpDate || ""}
+                    onChange={(e) => setFormData({ ...formData, followUpDate: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-900 outline-none focus:ring-2 focus:ring-indigo-600"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Resume Version</label>
+                  <input
+                    name="resumeVersion"
+                    value={formData.resumeVersion || ""}
+                    onChange={(e) => setFormData({ ...formData, resumeVersion: e.target.value })}
+                    placeholder="e.g. Backend-v3"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-900 outline-none focus:ring-2 focus:ring-indigo-600"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Posting URL</label>
+                  <input
+                    name="url"
+                    value={formData.url || ""}
+                    onChange={(e) => setFormData({ ...formData, url: e.target.value })}
+                    placeholder="https://..."
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-900 outline-none focus:ring-2 focus:ring-indigo-600"
+                  />
+                </div>
               </div>
 
               <div>

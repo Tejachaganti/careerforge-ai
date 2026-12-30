@@ -605,7 +605,28 @@ export function JobMatchAnalyzerPage() {
                   )}
                   {analysisResult.job?.source && (
                     <Badge tone="slate" size="xs">
-                      Source: {analysisResult.job.source}
+                      Source: {analysisResult.job.sourceType === "official_ats" ? `Official ATS (${analysisResult.job.source})` : analysisResult.job.source}
+                    </Badge>
+                  )}
+                  {analysisResult.overallSuitabilityScore != null && (
+                    <Badge tone="blue" size="xs">
+                      Suitability: {analysisResult.overallSuitabilityScore}%
+                    </Badge>
+                  )}
+                  {analysisResult.evidenceConfidence != null && (() => {
+                    const confVal =
+                      typeof analysisResult.evidenceConfidence === "object"
+                        ? analysisResult.evidenceConfidence.score
+                        : analysisResult.evidenceConfidence;
+                    return confVal != null ? (
+                      <Badge tone="slate" size="xs">
+                        Evidence Confidence: {confVal}%
+                      </Badge>
+                    ) : null;
+                  })()}
+                  {analysisResult.eligibility?.eligibilityLabel && (
+                    <Badge tone={analysisResult.eligibility?.eligible ? "emerald" : "rose"} size="xs">
+                      {analysisResult.eligibility.eligibilityLabel}
                     </Badge>
                   )}
                 </div>

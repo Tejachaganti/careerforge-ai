@@ -27,7 +27,30 @@ const ALLOWED_PROFILE_FIELDS = [
   "careerGoal",
   "targetRole",
   "profileImage",
+  "targetRoles",
+  "preferredLocations",
+  "workModePreference",
+  "experienceLevel",
+  "yearsOfExperience",
+  "educationDegree",
+  "graduationYear",
+  "expectedSalaryMin",
+  "preferredEmploymentTypes",
+  "preferredCompanies",
 ];
+
+const ARRAY_PROFILE_FIELDS = new Set([
+  "targetRoles",
+  "preferredLocations",
+  "preferredEmploymentTypes",
+  "preferredCompanies",
+]);
+
+const NUMERIC_PROFILE_FIELDS = new Set([
+  "yearsOfExperience",
+  "graduationYear",
+  "expectedSalaryMin",
+]);
 
 function sanitizeProfilePayload(body) {
   const source = body && typeof body === "object" ? body : {};
@@ -36,6 +59,19 @@ function sanitizeProfilePayload(body) {
     if (source[field] !== undefined) {
       if (field === "skills" && Array.isArray(source[field])) {
         payload[field] = source[field].map((s) => String(s || "").trim()).filter(Boolean).join(", ");
+      } else if (ARRAY_PROFILE_FIELDS.has(field)) {
+        const list = Array.isArray(source[field])
+          ? source[field]
+          : typeof source[field] === "string"
+          ? source[field].split(",")
+          : [];
+        payload[field] = list.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 20);
+      } else if (NUMERIC_PROFILE_FIELDS.has(field)) {
+        if (source[field] === null || source[field] === "") {
+          payload[field] = null;
+        } else if (Number.isFinite(Number(source[field]))) {
+          payload[field] = Number(source[field]);
+        }
       } else if (typeof source[field] === "string") {
         payload[field] = source[field].trim();
       }

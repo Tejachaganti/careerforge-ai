@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
   FiX,
@@ -260,7 +261,8 @@ export function ApplicationDetailDrawer({
     }
   };
 
-  return (
+  const appDrawerNode = (
+    <div className="cf-modal-portal">
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-xs">
       <div data-testid="application-drawer" className="w-full max-w-2xl h-full bg-white shadow-2xl flex flex-col justify-between overflow-hidden animate-in slide-in-from-right duration-200">
         {/* Drawer Header */}
@@ -744,7 +746,10 @@ export function ApplicationDetailDrawer({
         </div>
       </div>
     </div>
+    </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(appDrawerNode, document.body) : appDrawerNode;
 }
 
 export default ApplicationDetailDrawer;

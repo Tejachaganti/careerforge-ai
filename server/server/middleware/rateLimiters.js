@@ -84,12 +84,33 @@ function createGeneralLimiter({
   });
 }
 
+// VERIFICATION: Outbound live URL verification (/verify, /verify-url)
+// Default: 20 requests per minute in non-test environments
+function createVerificationLimiter({
+  windowMs = Number(process.env.RATE_LIMIT_VERIFY_WINDOW_MS || 60 * 1000),
+  limit = Number(process.env.RATE_LIMIT_VERIFY_MAX || (isTest ? 1000 : 20)),
+  skip = (req) => process.env.DISABLE_RATE_LIMIT === "true",
+} = {}) {
+  return rateLimit({
+    windowMs,
+    limit,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: createRateLimitHandler("Too many verification requests. Please pause before checking more URLs."),
+    skip,
+  });
+}
+
+const verificationLimiter = createVerificationLimiter();
+
 const generalLimiter = createGeneralLimiter();
 
 module.exports = {
   authLimiter,
   aiLimiter,
   uploadLimiter,
+  verificationLimiter,
+  createVerificationLimiter,
   generalLimiter,
   createGeneralLimiter,
   createRateLimitHandler,

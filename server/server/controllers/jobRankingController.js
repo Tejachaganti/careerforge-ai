@@ -21,6 +21,10 @@ const {
 } = require("../services/jobs/jobRanking.service");
 
 const {
+  jobEligibilityService,
+} = require("../services/jobs/jobEligibility.service");
+
+const {
   careerContextService,
 } = require("../services/career/careerContext.service");
 
@@ -130,6 +134,10 @@ const rankedJobs = async (req, res) => {
             job
           );
 
+        const candidateLocation = careerContext.location || careerContext.profile?.location || "";
+        const candidateExperience = careerContext.yearsOfExperience ?? careerContext.profile?.yearsOfExperience ?? null;
+        const candidateGraduationYear = careerContext.graduationYear ?? careerContext.profile?.graduationYear ?? null;
+
         const match =
           jobMatchService.match({
             skills:
@@ -142,13 +150,26 @@ const rankedJobs = async (req, res) => {
               analysis,
 
             careerEvidence,
+
+            candidateLocation,
+            jobLocation: job.location,
+            candidateExperience,
+            candidateGraduationYear,
           });
 
+        const eligibility = jobEligibilityService.evaluate({
+          jobAnalysis: { ...analysis, location: job.location },
+          match,
+          candidateLocation,
+          candidateExperience,
+          candidateGraduationYear,
+        });
 
         evaluatedJobs.push({
           job,
           analysis,
           match,
+          eligibility,
         });
 
       } catch (error) {

@@ -54,10 +54,14 @@ function stableJobId(job) {
   return `adzuna:sha256:${crypto.createHash("sha256").update(fingerprint).digest("hex")}`;
 }
 
+const { canonicalizeJobUrl } = require("../jobs/jobVerification.service");
+
 function safeJobUrl(value) {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" ? url.href : null;
+    if (url.protocol !== "https:") return null;
+    const check = canonicalizeJobUrl(value);
+    return check.valid ? check.canonicalUrl : null;
   } catch { return null; }
 }
 

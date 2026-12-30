@@ -2,10 +2,13 @@ const mongoose = require('mongoose')
 
 const allowedStatuses = [
   'Saved',
+  'Preparing',
   'Applied',
+  'Assessment',
   'Interview',
   'Offer',
-  'Rejected'
+  'Rejected',
+  'Withdrawn'
 ]
 
 const jobSchema = new mongoose.Schema(
@@ -45,6 +48,16 @@ const jobSchema = new mongoose.Schema(
       trim: true,
       index: true,
     },
+    requisitionId: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    employerDomain: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     url: {
       type: String,
       default: '',
@@ -59,6 +72,29 @@ const jobSchema = new mongoose.Schema(
       type: String,
       default: 'adzuna',
       trim: true,
+    },
+    sourceVerificationStatus: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    lastVerifiedAt: {
+      type: Date,
+      default: null,
+    },
+    resumeVersion: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    nextAction: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    followUpDate: {
+      type: Date,
+      default: null,
     },
     userId: {
       type: mongoose.Schema.Types.ObjectId,

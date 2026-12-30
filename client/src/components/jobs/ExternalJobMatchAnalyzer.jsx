@@ -393,18 +393,39 @@ export function ExternalJobMatchAnalyzer({ onJobSaved, onApplicationPrepared }) 
                   />
                 </div>
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <Badge tone={categoryTone} size="sm">
                       {matchCategory} Match ({score}%)
                     </Badge>
-                    <Badge tone="slate" size="xs">
-                      External JD
+                    <Badge tone="amber" size="xs" data-testid="external-jd-unverified-badge">
+                      Unverified External Posting
                     </Badge>
+                    {result.overallSuitabilityScore != null && (
+                      <Badge tone="blue" size="xs">
+                        Suitability: {result.overallSuitabilityScore}%
+                      </Badge>
+                    )}
+                    {result.evidenceConfidence != null && (() => {
+                      const confVal =
+                        typeof result.evidenceConfidence === "object"
+                          ? result.evidenceConfidence.score
+                          : result.evidenceConfidence;
+                      return confVal != null ? (
+                        <Badge tone="slate" size="xs">
+                          Evidence Confidence: {confVal}%
+                        </Badge>
+                      ) : null;
+                    })()}
+                    {result.eligibility?.eligibilityLabel && (
+                      <Badge tone={result.eligibility?.eligible ? "emerald" : "rose"} size="xs">
+                        {result.eligibility.eligibilityLabel}
+                      </Badge>
+                    )}
                   </div>
-                  <h3 className="text-xl font-black text-slate-900 tracking-tight">
+                  <h3 className="text-xl font-black text-white tracking-tight">
                     {result.job?.title || role || "External Role"}
                   </h3>
-                  <p className="text-xs font-semibold text-slate-600 flex items-center gap-3">
+                  <p className="text-xs font-semibold text-slate-300 flex items-center gap-3">
                     <span>{result.job?.company || company || "Target Organization"}</span>
                     <span>•</span>
                     <span className="flex items-center gap-1">

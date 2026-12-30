@@ -43,6 +43,12 @@ const defaultProfile = {
   skills: "",
   careerGoal: "",
   profileImage: "",
+  workModePreference: "any",
+  experienceLevel: "unspecified",
+  yearsOfExperience: "",
+  educationDegree: "",
+  graduationYear: "",
+  expectedSalaryMin: "",
 }
 
 function ProfilePage() {
@@ -572,7 +578,7 @@ function ProfilePage() {
 
               <div className="md:col-span-2">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Technical Skills & Competencies (comma separated)
+                  Technical Skills &amp; Competencies (comma separated)
                 </label>
                 <textarea
                   name="skills"
@@ -581,6 +587,104 @@ function ProfilePage() {
                   value={profile.skills}
                   onChange={handleChange}
                   className="w-full rounded-xl border border-slate-200 p-3.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Work Mode Preference
+                </label>
+                <select
+                  name="workModePreference"
+                  value={profile.workModePreference || "any"}
+                  onChange={handleChange}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 bg-white focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500"
+                >
+                  <option value="any">Any Work Mode</option>
+                  <option value="remote">Remote</option>
+                  <option value="hybrid">Hybrid</option>
+                  <option value="onsite">On-site</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Experience Level
+                </label>
+                <select
+                  name="experienceLevel"
+                  value={profile.experienceLevel || "unspecified"}
+                  onChange={handleChange}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 bg-white focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500"
+                >
+                  <option value="unspecified">Unspecified</option>
+                  <option value="intern">Intern</option>
+                  <option value="fresher">Fresher / New Grad</option>
+                  <option value="entry">Entry (0-2 yrs)</option>
+                  <option value="mid">Mid (3-5 yrs)</option>
+                  <option value="senior">Senior (5+ yrs)</option>
+                  <option value="lead">Lead / Staff</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Years of Experience
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="60"
+                  name="yearsOfExperience"
+                  placeholder="e.g. 2"
+                  value={profile.yearsOfExperience ?? ""}
+                  onChange={handleChange}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Graduation Year
+                </label>
+                <input
+                  type="number"
+                  min="1980"
+                  max="2035"
+                  name="graduationYear"
+                  placeholder="e.g. 2025"
+                  value={profile.graduationYear ?? ""}
+                  onChange={handleChange}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Education / Degree
+                </label>
+                <input
+                  type="text"
+                  name="educationDegree"
+                  placeholder="e.g. B.Tech Computer Science"
+                  value={profile.educationDegree || ""}
+                  onChange={handleChange}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Minimum Expected Salary (Annual)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  name="expectedSalaryMin"
+                  placeholder="Optional"
+                  value={profile.expectedSalaryMin ?? ""}
+                  onChange={handleChange}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
             </div>

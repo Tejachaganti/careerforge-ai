@@ -1,5 +1,7 @@
 "use strict";
 
+const { matchesIndiaGeographicCompat } = require("./providers/jobHtmlParser");
+
 function normalize(value) {
   return String(value || "")
     .trim()
@@ -11,7 +13,10 @@ function evaluate({
   jobAnalysis = {},
   match = {},
   candidateLocation = "",
+  candidatePreferredLocations = [],
   candidateExperience = null,
+  candidateEducation = "",
+  candidateGraduationYear = null,
 } = {}) {
   /*
    * ------------------------------------------------------
@@ -171,13 +176,25 @@ function evaluate({
     failures.push({ type: "seniority_mismatch", reason: seniorityReason });
     checks.push({ check: "Seniority & Experience Baseline", passed: false, note: seniorityReason });
   } else {
-    checks.push({
-      check: "Seniority & Experience Baseline",
-      passed: true,
-      note: match.seniorityFit?.level
-        ? `${match.seniorityFit.level} fit verified`
-        : "Experience baseline validated",
-    });
+    const statedMinYears =
+      jobAnalysis.minExperienceYears != null && Number.isFinite(Number(jobAnalysis.minExperienceYears))
+        ? Number(jobAnalysis.minExperienceYears)
+        : null;
+    if (statedMinYears !== null) {
+      checks.push({
+        check: "Seniority & Experience Baseline",
+        passed: true,
+        note: match.seniorityFit?.level
+          ? `${match.seniorityFit.level} fit verified`
+          : `Experience requirement (${statedMinYears}+ yrs) satisfied`,
+      });
+    } else {
+      checks.push({
+        check: "Seniority & Experience Baseline",
+        passed: true,
+        note: "Experience requirement not explicitly stated by employer — verify on official portal",
+      });
+    }
   }
 
   /*
@@ -185,7 +202,14 @@ function evaluate({
    * 4. Location & Remote compatibility check
    * ------------------------------------------------------
    */
-  const candidateLoc = normalize(candidateLocation || "");
+  const candLocList = Array.from(
+    new Set(
+      [candidateLocation, ...(Array.isArray(candidatePreferredLocations) ? candidatePreferredLocations : [])]
+        .map((v) => normalize(v))
+        .filter(Boolean)
+    )
+  );
+  const candidateLoc = candLocList[0] || "";
   const rawJobLoc = jobAnalysis.location || "";
   const jobLoc = normalize(
     typeof rawJobLoc === "object" ? rawJobLoc.display_name : rawJobLoc
@@ -194,26 +218,33 @@ function evaluate({
     Boolean(jobAnalysis.isRemote) ||
     Boolean(jobAnalysis.remote) ||
     jobLoc.includes("remote") ||
-    candidateLoc.includes("remote");
+    candLocList.some((c) => c.includes("remote"));
 
   let locationFailed = false;
   let locationReason = "";
 
-  if (match.locationFit && match.locationFit.aligned === false) {
+  const anyCandLocMatchesJob =
+    candLocList.length === 0 ||
+    candLocList.some((cLoc) => {
+      const cTok = cLoc.split(/[,\s]+/).filter((t) => t.length > 2);
+      const jTok = jobLoc.split(/[,\s]+/).filter((t) => t.length > 2);
+      return (
+        cTok.some((t) => jobLoc.includes(t)) ||
+        jTok.some((t) => cLoc.includes(t)) ||
+        matchesIndiaGeographicCompat(cLoc, jobLoc)
+      );
+    });
+
+  if (!isRemote && candLocList.length > 0 && jobLoc && jobLoc !== "location unspecified") {
+    if (!anyCandLocMatchesJob) {
+      locationFailed = true;
+      locationReason = `On-site role requires physical presence in ${rawJobLoc || "specified location"}, conflicting with candidate locations (${candLocList.join(", ")}).`;
+    }
+  } else if (match.locationFit && match.locationFit.aligned === false && !anyCandLocMatchesJob) {
     locationFailed = true;
     locationReason =
       match.locationFit.reason ||
       `On-site location (${rawJobLoc}) conflicts with candidate location (${candidateLocation}).`;
-  } else if (!isRemote && candidateLoc && jobLoc && jobLoc !== "location unspecified") {
-    const candidateTokens = candidateLoc.split(/[,\s]+/).filter((t) => t.length > 2);
-    const jobTokens = jobLoc.split(/[,\s]+/).filter((t) => t.length > 2);
-    const hasOverlap =
-      candidateTokens.some((t) => jobLoc.includes(t)) ||
-      jobTokens.some((t) => candidateLoc.includes(t));
-    if (!hasOverlap) {
-      locationFailed = true;
-      locationReason = `On-site role requires physical presence in ${rawJobLoc || "specified location"}, conflicting with candidate location (${candidateLocation}).`;
-    }
   }
 
   if (locationFailed) {
@@ -233,6 +264,67 @@ function evaluate({
 
   /*
    * ------------------------------------------------------
+   * 5. Graduation Year Eligibility Check (only when explicitly published)
+   * ------------------------------------------------------
+   */
+  const jobGradYears = Array.isArray(jobAnalysis.graduationYearEligibility)
+    ? jobAnalysis.graduationYearEligibility
+    : [];
+  const candGradNum =
+    candidateGraduationYear !== null && candidateGraduationYear !== undefined && candidateGraduationYear !== ""
+      ? Number(candidateGraduationYear)
+      : null;
+
+  if (jobGradYears.length > 0) {
+    if (Number.isInteger(candGradNum)) {
+      if (!jobGradYears.includes(candGradNum)) {
+        const gradReason = `Role specifies graduation batch ${jobGradYears.join("/")} (candidate graduation year: ${candGradNum}).`;
+        failures.push({ type: "graduation_year_mismatch", reason: gradReason });
+        checks.push({ check: "Graduation Year Eligibility", passed: false, note: gradReason });
+      } else {
+        checks.push({
+          check: "Graduation Year Eligibility",
+          passed: true,
+          note: `Candidate batch ${candGradNum} meets batch criteria (${jobGradYears.join("/")})`,
+        });
+      }
+    } else {
+      checks.push({
+        check: "Graduation Year Eligibility",
+        passed: true,
+        note: `Batch requirement stated (${jobGradYears.join("/")}); confirm candidate graduation year`,
+      });
+    }
+  }
+
+  // 6. Explicit Degree Compatibility Check (only reject when employer states an incompatible degree)
+  const jobEduText = String(jobAnalysis.education || jobAnalysis.educationRequirements || "").trim();
+  const candEduText = normalize(candidateEducation || "");
+  if (jobEduText && !/^not specified$/i.test(jobEduText) && candEduText) {
+    const requiresSpecializedNonEng =
+      /\b(?:chartered accountant|ca\s+(?:pass[\s-]?out|qualified|fresher|final|inter)|mbbs|ph\.?\s?d)\b/i.test(jobEduText) &&
+      !/\b(?:chartered accountant|ca|mbbs|phd)\b/i.test(candEduText);
+    const requiresMasterOnly =
+      /\b(?:master'?s|m\.?\s?tech|mca|mba)\b/i.test(jobEduText) &&
+      !/\b(?:bachelor|b\.?\s?tech|b\.?\s?e|or\s+bachelor|or\s+equivalent)\b/i.test(jobEduText) &&
+      /\b(?:b\.?\s?tech|b\.?\s?e|bachelor|bca)\b/i.test(candEduText) &&
+      !/\b(?:master|m\.?\s?tech|mca|mba)\b/i.test(candEduText);
+
+    if (requiresSpecializedNonEng || requiresMasterOnly) {
+      const degReason = `Role specifies ${jobEduText} qualification (candidate degree: ${candidateEducation}).`;
+      failures.push({ type: "degree_mismatch", reason: degReason });
+      checks.push({ check: "Degree Qualification", passed: false, note: degReason });
+    } else {
+      checks.push({
+        check: "Degree Qualification",
+        passed: true,
+        note: `Candidate degree (${candidateEducation}) meets stated qualification (${jobEduText})`,
+      });
+    }
+  }
+
+  /*
+   * ------------------------------------------------------
    * Multi-failure & Single-failure Resolution
    * ------------------------------------------------------
    */
@@ -244,6 +336,7 @@ function evaluate({
     return {
       eligible: false,
       status: "multiple_eligibility_failures",
+      eligibilityLabel: "Does not meet stated requirements",
       recommendation: "Skip",
       reason: failures.map((f) => f.reason).join(" | "),
       score,
@@ -256,6 +349,7 @@ function evaluate({
     return {
       eligible: false,
       status: failures[0].type,
+      eligibilityLabel: "Does not meet stated requirements",
       recommendation: "Skip",
       reason: failures[0].reason,
       score,
@@ -273,6 +367,7 @@ function evaluate({
     return {
       eligible: true,
       status: "eligible",
+      eligibilityLabel: "Meets stated requirements",
       recommendation: "Apply",
       reason:
         "Strong fit across technical skills, seniority, title, and location with no eligibility blockers.",
@@ -286,6 +381,7 @@ function evaluate({
     return {
       eligible: true,
       status: "eligible",
+      eligibilityLabel: "Likely eligible",
       recommendation: "Apply",
       reason:
         "Good alignment with role requirements and no major eligibility conflicts detected.",
@@ -299,6 +395,7 @@ function evaluate({
     return {
       eligible: true,
       status: "eligible",
+      eligibilityLabel: "Potentially eligible — clarification needed",
       recommendation: "Consider",
       reason:
         "Candidate is eligible for the role, but some skill gaps should be addressed before applying.",
@@ -311,6 +408,7 @@ function evaluate({
   return {
     eligible: true,
     status: "eligible_low_match",
+    eligibilityLabel: "Potentially eligible — clarification needed",
     recommendation: "Review",
     reason:
       "The role is not blocked by eligibility rules, but the current skill match is low.",

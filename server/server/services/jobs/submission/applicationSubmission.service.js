@@ -119,6 +119,14 @@ class EmailApplicationAdapter extends BaseSubmissionAdapter {
 // -----------------------------------------------------------------------------
 // 3. GREENHOUSE ADAPTER (Honest Capability Check)
 // -----------------------------------------------------------------------------
+function safeUrlHost(rawUrl = "") {
+  try {
+    return new URL(String(rawUrl || "").trim()).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 class GreenhouseAdapter extends BaseSubmissionAdapter {
   constructor() {
     super("greenhouse");
@@ -126,8 +134,8 @@ class GreenhouseAdapter extends BaseSubmissionAdapter {
 
   canHandle({ provider, job }) {
     if (provider === "greenhouse") return true;
-    const url = String(job?.url || job?.redirect_url || "").toLowerCase();
-    return url.includes("greenhouse.io") || url.includes("boards.greenhouse");
+    const host = safeUrlHost(job?.url || job?.redirect_url);
+    return host === "greenhouse.io" || host.endsWith(".greenhouse.io");
   }
 
   async submit({ options = {} }) {
@@ -168,8 +176,8 @@ class LeverAdapter extends BaseSubmissionAdapter {
 
   canHandle({ provider, job }) {
     if (provider === "lever") return true;
-    const url = String(job?.url || job?.redirect_url || "").toLowerCase();
-    return url.includes("lever.co") || url.includes("jobs.lever");
+    const host = safeUrlHost(job?.url || job?.redirect_url);
+    return host === "lever.co" || host.endsWith(".lever.co");
   }
 
   async submit({ options = {} }) {
@@ -209,8 +217,8 @@ class WorkdayAdapter extends BaseSubmissionAdapter {
 
   canHandle({ provider, job }) {
     if (provider === "workday") return true;
-    const url = String(job?.url || job?.redirect_url || "").toLowerCase();
-    return url.includes("myworkdayjobs.com") || url.includes("workday.com");
+    const host = safeUrlHost(job?.url || job?.redirect_url);
+    return host === "myworkdayjobs.com" || host.endsWith(".myworkdayjobs.com") || host === "workday.com" || host.endsWith(".workday.com");
   }
 
   async submit() {
