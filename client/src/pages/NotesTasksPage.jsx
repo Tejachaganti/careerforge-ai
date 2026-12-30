@@ -1174,7 +1174,7 @@ export default function NotesTasksPage() {
                       className={`shrink-0 mt-0.5 rounded-lg p-1 transition-colors cursor-pointer ${
                         isCompleted
                           ? "bg-emerald-600 text-white"
-                          : "border border-slate-300 text-transparent hover:border-indigo-500 hover:text-indigo-400"
+                          : "border border-slate-300 text-slate-400/60 hover:border-indigo-500 hover:text-indigo-400"
                       }`}
                       title={isCompleted ? "Mark task pending" : "Mark task completed"}
                       onClick={() => handleToggleTaskStatus(task)}

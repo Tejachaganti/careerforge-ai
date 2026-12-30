@@ -28,7 +28,7 @@ const pageTitles = {
   "cover-letter": "Cover Letters",
   "email-letter": "Application Email",
   "career-roadmap": "Career Roadmap",
-  "interview-prep": "Interview Prep",
+  "interview-prep": "Mock Interview Studio",
   learning: "Learning Hub",
   "youtube-learning": "YouTube AI Tutor",
   "ai-tutor": "AI Tutor",

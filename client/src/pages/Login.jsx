@@ -5,6 +5,7 @@ import {
   FiArrowRight,
   FiEye,
   FiEyeOff,
+  FiLoader,
   FiLock,
   FiMail,
   FiShield,
@@ -24,15 +25,22 @@ export default function Login() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [formError, setFormError] = useState("");
   const [formData, setFormData] = useState({ email: "", password: "" });
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (formError) setFormError("");
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setFormError("");
+    if (!formData.email.trim() || !formData.password) {
+      setFormError("Please enter both your email address and password.");
+      return;
+    }
     setIsSubmitting(true);
     try {
       await login(formData);
@@ -137,7 +145,15 @@ export default function Login() {
             Continue where you left off in your career command center.
           </p>
 
-          <form onSubmit={handleSubmit} className="cf-auth-form">
+          <form onSubmit={handleSubmit} className="cf-auth-form" noValidate>
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-400"
+              >
+                {formError}
+              </div>
+            )}
             <div className="cf-form-group">
               <label htmlFor="login-email">Email address</label>
               <div className="cf-auth-input">
@@ -178,6 +194,7 @@ export default function Login() {
                   type="button"
                   className="cf-pw-toggle"
                   aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
                   onClick={() => setShowPassword((prev) => !prev)}
                 >
                   {showPassword ? <FiEyeOff /> : <FiEye />}
@@ -192,7 +209,7 @@ export default function Login() {
               aria-busy={isSubmitting}
             >
               <span>{isSubmitting ? "Signing in..." : "Continue to Workspace"}</span>
-              <FiArrowRight />
+              {isSubmitting ? <FiLoader className="animate-spin" /> : <FiArrowRight />}
             </button>
           </form>
 

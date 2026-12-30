@@ -5,7 +5,6 @@ import {
   FiBriefcase,
   FiCheckSquare,
   FiBookOpen,
-  FiYoutube,
   FiCode,
   FiAward,
   FiMic,
@@ -50,11 +49,6 @@ const navSections = [
         path: "/learning",
       },
       {
-        icon: FiYoutube,
-        name: "YouTube AI Tutor",
-        path: "/youtube-learning",
-      },
-      {
         icon: FiCheckSquare,
         name: "Practice Center",
         path: "/practice",
@@ -66,7 +60,7 @@ const navSections = [
       },
       {
         icon: FiAward,
-        name: "Interview Prep",
+        name: "Mock Interview Studio",
         path: "/interview-prep",
       },
       {

@@ -65,8 +65,19 @@ button:disabled {
 }
 
 ::selection {
-  background: #bae6fd;
+  background: #c7d2fe;
   color: #0f172a;
+  -webkit-text-fill-color: #0f172a;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: 2px;
 }
 
 /* Shared application chrome — matching reference screenshots:
@@ -139,21 +150,30 @@ html.dark {
 }
 
 html.dark body {
-  background: #0f172a;
-  color: #f8fafc;
+  background: #0b0d12;
+  color: #f2f4f8;
 }
 
 html.dark :root {
-  color: #f8fafc;
-  background: #0f172a;
-}
-html.dark body {
-  background: #0f172a !important;
-  color: #f8fafc;
+  color: #f2f4f8;
+  background: #0b0d12;
 }
 
 html.dark #root {
-  background: #0f172a !important;
+  background: #0b0d12;
+}
+
+html.cf-light {
+  color-scheme: light;
+}
+
+html.cf-light body {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+html.cf-light #root {
+  background: #f8fafc;
 }
 
 .ui-button { display:inline-flex; align-items:center; justify-content:center; gap:.5rem; border-radius:.8rem; padding:.65rem 1rem; font-weight:650; transition:transform .18s,box-shadow .18s,background .18s; outline:none; }

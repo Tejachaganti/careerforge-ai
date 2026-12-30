@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { useSearchParams } from "react-router-dom"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import { useAuth } from "../context/AuthContext"
 import api from "../services/api"
 import profileService from "../services/profile.service"
@@ -30,6 +30,8 @@ import {
   FiX,
   FiRefreshCw,
   FiBookOpen,
+  FiFileText,
+  FiBriefcase,
 } from "react-icons/fi"
 
 const defaultProfile = {
@@ -53,8 +55,10 @@ const defaultProfile = {
 
 function ProfilePage() {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const [profile, setProfile] = useState(defaultProfile)
+  const [resumeSummary, setResumeSummary] = useState(null)
   const [activeTab, setActiveTab] = useState(() => {
     const tab = searchParams.get("tab")
     return ["overview", "evidence", "linkedin", "github", "portfolio"].includes(tab) ? tab : "overview"
@@ -98,11 +102,15 @@ function ProfilePage() {
     profile.portfolio,
     profile.skills,
     profile.careerGoal,
-    profile.profileImage,
+    profile.educationDegree,
+    profile.graduationYear ? String(profile.graduationYear) : "",
+    profile.experienceLevel && profile.experienceLevel !== "unspecified"
+      ? profile.experienceLevel
+      : "",
   ]
 
   const completedFields = profileFields.filter(
-    (field) => field && typeof field === "string" && field.trim() !== ""
+    (field) => field && String(field).trim() !== ""
   ).length
 
   const completionPercentage = Math.round(
@@ -139,16 +147,28 @@ function ProfilePage() {
 
     const loadPastAnalyses = async () => {
       try {
-        const [li, gh, pf, ev] = await Promise.allSettled([
+        const [li, gh, pf, ev, rh] = await Promise.allSettled([
           profileService.getLinkedInAnalysis(),
           profileService.getGitHubAnalysis(),
           profileService.getPortfolioAnalysis(),
           profileService.getCareerEvidence(),
+          api.get("/resume/history"),
         ])
         if (li.status === "fulfilled" && li.value) setLinkedinResult(li.value)
         if (gh.status === "fulfilled" && gh.value) setGithubResult(gh.value)
         if (pf.status === "fulfilled" && pf.value) setPortfolioResult(pf.value)
         if (ev.status === "fulfilled" && ev.value) setEvidence(ev.value)
+        if (rh.status === "fulfilled" && rh.value?.data) {
+          const payload = rh.value.data
+          const list = Array.isArray(payload)
+            ? payload
+            : Array.isArray(payload.resumes)
+            ? payload.resumes
+            : Array.isArray(payload.items)
+            ? payload.items
+            : []
+          if (list.length > 0) setResumeSummary(list[0])
+        }
       } catch (e) {
         console.warn("Could not load past analyses:", e)
       }
@@ -347,11 +367,11 @@ function ProfilePage() {
               <div className="space-y-1">
                 <p className="text-sm font-bold text-slate-900">
                   {completionPercentage === 100
-                    ? "🎉 Fully Comprehensive Profile"
-                    : `${10 - completedFields} attribute(s) remaining`}
+                    ? "Fully Comprehensive Profile"
+                    : `${profileFields.length - completedFields} attribute(s) remaining`}
                 </p>
                 <p className="text-xs text-slate-500 max-w-xs">
-                  Complete profiles receive up to 3.4x higher matching accuracy across the Job Intelligence Agent.
+                  Adding verified skills, education, graduation year, and preferences improves ATS and Job Match precision.
                 </p>
               </div>
             </Card>
@@ -397,6 +417,17 @@ function ProfilePage() {
                   <p className="text-xs text-slate-600 font-medium">
                     {profile.careerGoal ? `Target: ${profile.careerGoal}` : "No target role declared"}
                   </p>
+                  <div className="flex flex-wrap justify-center sm:justify-start gap-1.5 pt-1">
+                    {profile.educationDegree && (
+                      <Badge tone="slate" size="xs">{profile.educationDegree}</Badge>
+                    )}
+                    {profile.graduationYear && (
+                      <Badge tone="blue" size="xs">Class of {profile.graduationYear}</Badge>
+                    )}
+                    {profile.location && (
+                      <Badge tone="purple" size="xs">{profile.location}</Badge>
+                    )}
+                  </div>
                 </div>
 
                 <Button
@@ -443,14 +474,51 @@ function ProfilePage() {
             </Card>
           </div>
 
+          {/* Resume Information Snapshot */}
+          <Card variant="default" className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600 shrink-0">
+                <FiFileText className="text-base" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-slate-900">Resume Information</h3>
+                  {resumeSummary?.ats?.score !== undefined && (
+                    <Badge tone="emerald" size="xs">ATS {Math.round(resumeSummary.ats.score)}%</Badge>
+                  )}
+                </div>
+                {resumeSummary ? (
+                  <p className="text-xs text-slate-600">
+                    Latest file: <strong className="text-slate-900">{resumeSummary.fileName || resumeSummary.title || "Uploaded Resume"}</strong>
+                    {Array.isArray(resumeSummary.parsedData?.skills)
+                      ? ` • ${resumeSummary.parsedData.skills.length} extracted skills`
+                      : ""}
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    No analyzed resume on file yet. Upload a PDF or DOCX in Resume Analyzer to ground your profile.
+                  </p>
+                )}
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => navigate("/resume-analyzer")}
+            >
+              {resumeSummary ? "View in Resume Analyzer" : "Upload Resume"}
+            </Button>
+          </Card>
+
           {/* Form Fields Card */}
           <Card variant="default" className="p-6 space-y-6">
             <div>
               <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900">
-                Core Information & Credentials
+                Personal Information &amp; Links
               </h3>
               <p className="text-xs text-slate-500">
-                This data directly feeds into your Resume Tailoring, Job Matching, and Application Package generators.
+                Feeds your Resume Tailoring, Job Matching, and Application Package generators.
               </p>
             </div>
 
@@ -562,6 +630,12 @@ function ProfilePage() {
                 </div>
               </div>
 
+              <div className="md:col-span-2 pt-3 border-t border-slate-100">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                  <FiBriefcase className="text-indigo-600" /> Skills, Experience &amp; Career Preferences
+                </h4>
+              </div>
+
               <div className="md:col-span-2">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Target Role / Career Goal
@@ -641,6 +715,12 @@ function ProfilePage() {
                   onChange={handleChange}
                   className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500"
                 />
+              </div>
+
+              <div className="md:col-span-2 pt-3 border-t border-slate-100">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                  <FiBookOpen className="text-indigo-600" /> Education &amp; Compensation Preferences
+                </h4>
               </div>
 
               <div>

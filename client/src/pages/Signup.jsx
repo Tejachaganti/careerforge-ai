@@ -6,6 +6,7 @@ import {
   FiCheck,
   FiEye,
   FiEyeOff,
+  FiLoader,
   FiLock,
   FiMail,
   FiShield,
@@ -25,6 +26,7 @@ export default function Signup() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [formError, setFormError] = useState("");
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -34,13 +36,27 @@ export default function Signup() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (formError) setFormError("");
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setFormError("");
+    if (formData.name.trim().length < 2) {
+      setFormError("Please enter your full name (at least 2 characters).");
+      return;
+    }
+    if (!formData.email.trim()) {
+      setFormError("Please enter a valid email address.");
+      return;
+    }
+    if (formData.password.length < 6) {
+      setFormError("Password must be at least 6 characters long.");
+      return;
+    }
     if (formData.password !== formData.confirmPassword) {
-      showToast({ message: "Passwords do not match", type: "error" });
+      setFormError("Passwords do not match.");
       return;
     }
 
@@ -162,7 +178,15 @@ export default function Signup() {
             Set up your profile to start calculating your Career Readiness Index.
           </p>
 
-          <form onSubmit={handleSubmit} className="cf-auth-form">
+          <form onSubmit={handleSubmit} className="cf-auth-form" noValidate>
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-400"
+              >
+                {formError}
+              </div>
+            )}
             <div className="cf-form-group">
               <label htmlFor="signup-name">Full name</label>
               <div className="cf-auth-input">
@@ -217,6 +241,7 @@ export default function Signup() {
                   type="button"
                   className="cf-pw-toggle"
                   aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
                   onClick={() => setShowPassword((prev) => !prev)}
                 >
                   {showPassword ? <FiEyeOff /> : <FiEye />}
@@ -242,6 +267,7 @@ export default function Signup() {
                   type="button"
                   className="cf-pw-toggle"
                   aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showConfirmPassword}
                   onClick={() => setShowConfirmPassword((prev) => !prev)}
                 >
                   {showConfirmPassword ? <FiEyeOff /> : <FiEye />}
@@ -272,7 +298,7 @@ export default function Signup() {
               aria-busy={isSubmitting}
             >
               <span>{isSubmitting ? "Creating workspace..." : "Create Account"}</span>
-              <FiArrowRight />
+              {isSubmitting ? <FiLoader className="animate-spin" /> : <FiArrowRight />}
             </button>
           </form>
 

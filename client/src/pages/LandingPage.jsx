@@ -2,69 +2,76 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   FiArrowRight,
+  FiBarChart2,
   FiBookOpen,
   FiBriefcase,
   FiCheck,
-  FiCode,
-  FiCpu,
+  FiCheckSquare,
+  FiCompass,
   FiFileText,
   FiMenu,
   FiMic,
+  FiTarget,
   FiX,
-  FiZap,
 } from "react-icons/fi";
 
 const careerLoopStages = [
-  { step: "01", name: "Understand" },
-  { step: "02", name: "Find Jobs" },
-  { step: "03", name: "Build Skills" },
-  { step: "04", name: "Prepare" },
-  { step: "05", name: "Apply" },
-  { step: "06", name: "Improve" },
+  { step: "01", name: "Analyze Resume & ATS" },
+  { step: "02", name: "Audit Skill Gaps" },
+  { step: "03", name: "Follow AI Roadmap" },
+  { step: "04", name: "Study & Practice" },
+  { step: "05", name: "Match Official Roles" },
+  { step: "06", name: "Track Applications" },
 ];
 
-const majorCapabilities = [
+const platformCapabilities = [
   {
-    icon: FiCpu,
-    title: "Career Intelligence",
-    summary: "Evidence-backed career readiness scoring and personalized next-best-action guidance.",
-    route: "/dashboard",
+    icon: FiFileText,
+    title: "Resume Analyzer",
+    summary: "Section-by-section structure checks, extracted technical skills, and actionable improvement notes from your uploaded PDF or DOCX resume.",
+    route: "/resume-analyzer",
+  },
+  {
+    icon: FiCheckSquare,
+    title: "ATS Score Checker",
+    summary: "Automated ATS scoring covering section completeness, measurable bullet points, and target-role keyword coverage without invented metrics.",
+    route: "/resume-analyzer",
+  },
+  {
+    icon: FiTarget,
+    title: "Job Match Analyzer",
+    summary: "Four-factor scoring across skills, experience level, role alignment, and location compatibility before you spend time applying.",
+    route: "/opportunities?view=matches",
+  },
+  {
+    icon: FiBarChart2,
+    title: "Skill Gap Analysis",
+    summary: "Compares verified skills from your resume, GitHub, and completed assessments against role requirements to highlight priority gaps.",
+    route: "/skill-gap",
+  },
+  {
+    icon: FiCompass,
+    title: "AI Career Roadmap",
+    summary: "Structured learning milestones, recommended skill sequences, and trackable progress tied directly to your target career goal.",
+    route: "/career-roadmap",
+  },
+  {
+    icon: FiMic,
+    title: "Interview Preparation",
+    summary: "Role-calibrated mock interviews with text and voice input, rubric-based STAR feedback, and weak-area follow-ups.",
+    route: "/interview-prep",
   },
   {
     icon: FiBriefcase,
-    title: "Jobs & Opportunities",
-    summary: "Evidence-based role matching, saved searches, and application tracking, with live search when configured.",
-    route: "/jobs",
+    title: "Job Tracking and Analytics",
+    summary: "Official ATS vacancy discovery, saved-pipeline tracking, human-approved application drafts, and dashboard readiness telemetry.",
+    route: "/opportunities?view=applications",
   },
   {
     icon: FiBookOpen,
     title: "Learning Hub",
-    summary: "Technical lessons, role-based paths, and quizzes across Python, React, SQL, DSA, and Git.",
+    summary: "Conversational AI study studio, digital resource library, adaptive practice tests, coding workspace, and YouTube transcript tutoring.",
     route: "/learning",
-  },
-  {
-    icon: FiCode,
-    title: "Practice & Coding",
-    summary: "Curated assessment tests and in-browser coding practice with execution through a configured sandbox.",
-    route: "/practice",
-  },
-  {
-    icon: FiMic,
-    title: "Interview Prep",
-    summary: "Simulated technical screenings and speech-supported practice with structured STAR feedback.",
-    route: "/interview-prep",
-  },
-  {
-    icon: FiFileText,
-    title: "Applications",
-    summary: "ATS resume analysis, keyword gap detection, and end-to-end application pipeline management.",
-    route: "/applications",
-  },
-  {
-    icon: FiZap,
-    title: "CareerForge Bot",
-    summary: "Grounded career assistance with optional web research, voice input, and workflow actions.",
-    route: "/dashboard",
   },
 ];
 
@@ -72,7 +79,7 @@ function ProductPreview() {
   return (
     <div className="cf-product-preview-frame">
       <div className="cf-preview-header-bar">
-        <div className="cf-preview-dots">
+        <div className="cf-preview-dots" aria-hidden="true">
           <span />
           <span />
           <span />
@@ -88,13 +95,13 @@ function ProductPreview() {
               CAREER READINESS
             </span>
             <div className="cf-preview-score">82%</div>
-            <p className="text-xs font-semibold text-slate-700 mt-1">Ready for target role</p>
+            <p className="text-xs font-semibold text-slate-700 mt-1">Aligned with target role</p>
           </div>
           <div className="text-right space-y-1">
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-              Verified Evidence
+              Evidence Backed
             </span>
-            <p className="text-[11px] text-slate-500">Resume & GitHub synced</p>
+            <p className="text-[11px] text-slate-500">Resume &amp; Skills synced</p>
           </div>
         </div>
 
@@ -102,22 +109,22 @@ function ProductPreview() {
           <span className="text-[10px] font-bold text-indigo-700 uppercase tracking-wider">
             NEXT BEST ACTION
           </span>
-          <strong>Complete your React skill assessment</strong>
-          <p>Your target roles require React and your current evidence is incomplete.</p>
+          <strong>Review ATS keyword gaps before applying</strong>
+          <p>Verify role eligibility, practice weak topics in Learning Hub, and confirm fit before submitting.</p>
         </div>
 
         <div className="grid grid-cols-3 gap-2 text-center text-xs">
           <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50">
-            <span className="text-slate-500 block text-[10px]">Tracked Roles</span>
-            <strong className="text-slate-900 text-sm font-bold">4 Active</strong>
+            <span className="text-slate-500 block text-[10px]">Official ATS</span>
+            <strong className="text-slate-900 text-sm font-bold">Verified Links</strong>
           </div>
           <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50">
-            <span className="text-slate-500 block text-[10px]">Tutorials</span>
-            <strong className="text-slate-900 text-sm font-bold">123 Ready</strong>
+            <span className="text-slate-500 block text-[10px]">Skill Practice</span>
+            <strong className="text-slate-900 text-sm font-bold">Adaptive AI</strong>
           </div>
           <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50">
-            <span className="text-slate-500 block text-[10px]">ATS Score</span>
-            <strong className="text-slate-900 text-sm font-bold">85% Match</strong>
+            <span className="text-slate-500 block text-[10px]">ATS Check</span>
+            <strong className="text-slate-900 text-sm font-bold">85% Sample</strong>
           </div>
         </div>
       </div>
@@ -131,7 +138,7 @@ export default function LandingPage() {
   return (
     <main className="cf-landing">
       {/* Navigation Bar */}
-      <nav className="cf-landing-nav">
+      <nav className="cf-landing-nav" aria-label="Primary Navigation">
         <Link to="/" className="cf-wordmark">
           <span className="cf-brand-mark">C</span>
           <span>
@@ -142,7 +149,7 @@ export default function LandingPage() {
         <div className={`cf-landing-links${menuOpen ? " is-open" : ""}`}>
           <a href="#capabilities" onClick={() => setMenuOpen(false)}>Capabilities</a>
           <a href="#workflow" onClick={() => setMenuOpen(false)}>Career Loop</a>
-          <a href="#preview" onClick={() => setMenuOpen(false)}>Product</a>
+          <a href="#preview" onClick={() => setMenuOpen(false)}>Dashboard Preview</a>
           <div className="cf-landing-mobile-auth">
             <Link to="/login" className="cf-auth-link" onClick={() => setMenuOpen(false)}>
               Log in
@@ -163,9 +170,11 @@ export default function LandingPage() {
         </div>
 
         <button
+          type="button"
           className="cf-landing-menu-button"
           onClick={() => setMenuOpen((prev) => !prev)}
           aria-label="Toggle navigation menu"
+          aria-expanded={menuOpen}
         >
           {menuOpen ? <FiX /> : <FiMenu />}
         </button>
@@ -176,7 +185,7 @@ export default function LandingPage() {
         <div className="cf-hero-copy">
           <div className="cf-eyebrow">
             <span className="cf-eyebrow-dot" />
-            CAREERFORGE AI
+            CAREERFORGE AI PLATFORM
           </div>
 
           <h1>
@@ -186,33 +195,29 @@ export default function LandingPage() {
           </h1>
 
           <p>
-            Understand your career.
-            <br />
-            Find the right opportunities.
-            <br />
-            Build the skills.
-            <br />
-            Prepare. Apply. Improve.
+            Analyze your resume and ATS readiness, identify real skill gaps, follow a structured AI
+            career roadmap, practice interviews, and match against verified official job listings in
+            one unified workspace.
           </p>
 
           <div className="cf-hero-actions">
             <Link to="/signup" className="cf-landing-cta">
-              Get Started <FiArrowRight />
+              Start Free Workspace <FiArrowRight />
             </Link>
-            <a className="cf-hero-secondary" href="#capabilities">
-              Explore CareerForge
-            </a>
+            <Link to="/login" className="cf-hero-secondary">
+              Sign in to Existing Account
+            </Link>
           </div>
 
           <div className="cf-hero-assurance">
             <span>
-              <FiCheck /> Evidence-backed career guidance
+              <FiCheck /> ATS &amp; Resume diagnostics
             </span>
             <span>
-              <FiCheck /> Structured technical lessons
+              <FiCheck /> Verified official job discovery
             </span>
             <span>
-              <FiCheck /> Grounded AI Career Assistant
+              <FiCheck /> Human-approved applications only
             </span>
           </div>
         </div>
@@ -225,9 +230,9 @@ export default function LandingPage() {
       {/* Career Loop Process Section */}
       <section className="cf-landing-section border-t border-slate-200" id="workflow">
         <div className="cf-section-header">
-          <span className="cf-eyebrow">CONTINUOUS CYCLE</span>
-          <h2>The Career Operating Loop</h2>
-          <p>A closed-loop system connecting learning, evidence, preparation, and offers.</p>
+          <span className="cf-eyebrow">CONTINUOUS WORKFLOW</span>
+          <h2>One Closed-Loop Career System</h2>
+          <p>Every stage feeds verifiable evidence into your next move without disjointed spreadsheets.</p>
         </div>
 
         <div className="cf-loop-grid">
@@ -243,32 +248,68 @@ export default function LandingPage() {
       {/* Capabilities Grid */}
       <section className="cf-landing-section border-t border-slate-200" id="capabilities">
         <div className="cf-section-header">
-          <span className="cf-eyebrow">COMPREHENSIVE CAPABILITIES</span>
-          <h2>One Connected AI Career Platform</h2>
-          <p>Everything you need to advance your career without juggling fragmented tools.</p>
+          <span className="cf-eyebrow">CORE CAPABILITIES</span>
+          <h2>Everything Built Into Your Workspace</h2>
+          <p>Practical AI workflows grounded in your actual resume, assessments, and verified job listings.</p>
         </div>
 
         <div className="cf-capabilities-grid">
-          {majorCapabilities.map((cap) => {
+          {platformCapabilities.map((cap) => {
             const Icon = cap.icon;
             return (
-              <div key={cap.title} className="cf-cap-card">
+              <Link key={cap.title} to={cap.route} className="cf-cap-card block">
                 <div className="cf-cap-icon">
                   <Icon />
                 </div>
                 <h3>{cap.title}</h3>
                 <p>{cap.summary}</p>
-              </div>
+              </Link>
             );
           })}
         </div>
       </section>
 
+      {/* Bottom CTA Band */}
+      <section className="cf-landing-section border-t border-slate-200">
+        <div className="cf-cap-card flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+          <div className="space-y-1.5 max-w-xl">
+            <span className="cf-eyebrow">READY TO BEGIN</span>
+            <h2 className="text-2xl font-extrabold tracking-tight m-0">
+              Build your evidence-backed career workflow today
+            </h2>
+            <p className="m-0 text-sm">
+              Create your workspace to run ATS checks, practice adaptive technical drills, and track
+              verified employer openings.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <Link to="/login" className="cf-hero-secondary">
+              Log in
+            </Link>
+            <Link to="/signup" className="cf-landing-cta">
+              Create Free Account <FiArrowRight />
+            </Link>
+          </div>
+        </div>
+      </section>
+
       {/* Footer */}
       <footer className="cf-landing-footer">
-        <p>© {new Date().getFullYear()} CareerForge AI. All rights reserved. The AI Career Operating System.</p>
+        <div className="max-w-[1360px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <span className="cf-brand-mark">C</span>
+            <span className="font-bold">CareerForge.ai</span>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-5 text-xs font-medium">
+            <a href="#capabilities" className="hover:underline">Capabilities</a>
+            <a href="#workflow" className="hover:underline">Workflow</a>
+            <a href="#preview" className="hover:underline">Dashboard Preview</a>
+            <Link to="/login" className="hover:underline">Sign In</Link>
+            <Link to="/signup" className="hover:underline">Sign Up</Link>
+          </div>
+          <p className="m-0">© {new Date().getFullYear()} CareerForge AI. All rights reserved.</p>
+        </div>
       </footer>
     </main>
   );
 }
-

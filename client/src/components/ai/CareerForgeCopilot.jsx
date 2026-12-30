@@ -445,7 +445,7 @@ export function CareerForgeCopilot() {
             aria-describedby="cf-bot-avatar-tooltip"
             aria-expanded={false}
             title="Ask CareerForge"
-            className="cf-bot-avatar"
+            className="cf-bot-avatar bg-gradient-to-br from-indigo-600 to-violet-600"
           >
             {/* Online Indicator */}
             <span className="cf-bot-avatar-online" aria-label="Online" />
@@ -462,21 +462,25 @@ export function CareerForgeCopilot() {
       {isOpen && (
         <aside
           role="dialog"
+          aria-modal="true"
           aria-label="CareerForge AI Copilot"
           aria-expanded={true}
-          className={`cf-bot-panel ${
+          className={`cf-bot-panel h-[100dvh] sm:h-auto ${
             isExpanded ? "w-full sm:w-[680px]" : "w-full sm:w-[460px]"
           }`}
         >
           {/* Header */}
           <header className="cf-bot-header">
             <div className="cf-bot-title-area">
-              <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold text-sm shadow-xs">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center font-bold text-sm shadow-xs shrink-0">
                 C
               </div>
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="font-bold text-slate-900 text-sm">CareerForge</h3>
+                  <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-400 text-[10px] font-bold tracking-wide">
+                    AI
+                  </span>
                   <span className="sr-only">
                     <h2>CareerForge AI Copilot</h2>
                     <h2>Universal Commander 2.0</h2>
@@ -593,20 +597,20 @@ export function CareerForgeCopilot() {
           </header>
 
           {/* Quick Actions Strip & Context */}
-          <div className="px-3 py-1.5 bg-[#F8F9FC] border-b border-[#E5E7EB] flex items-center justify-between gap-2 text-xs">
+          <div className="cf-bot-context-bar px-3 py-1.5 bg-[#F8F9FC] border-b border-[#E5E7EB] flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {QUICK_ACTIONS.slice(0, 5).map((action) => (
                 <button
                   key={action.label}
                   type="button"
                   onClick={() => navigate(action.route)}
-                  className="px-2 py-0.5 rounded-md bg-white border border-[#E5E7EB] hover:border-[#6D5CE7] hover:bg-[#F4F3FF] text-[#374151] hover:text-[#6D5CE7] font-medium text-[11px] whitespace-nowrap transition cursor-pointer"
+                  className="cf-bot-context-pill px-2 py-0.5 rounded-md bg-white border border-[#E5E7EB] hover:border-[#6D5CE7] hover:bg-[#F4F3FF] text-[#374151] hover:text-[#6D5CE7] font-medium text-[11px] whitespace-nowrap transition cursor-pointer"
                 >
                   {action.label}
                 </button>
               ))}
             </div>
-            <div className="text-[10px] text-[#667085] font-mono shrink-0">
+            <div className="text-[10px] opacity-80 font-mono shrink-0">
               Context: {location.pathname}
             </div>
           </div>
@@ -619,6 +623,9 @@ export function CareerForgeCopilot() {
               if (isUser) {
                 return (
                   <div key={msg.id} className="flex flex-col items-end gap-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1">
+                      You
+                    </span>
                     <div className="cf-bot-msg-user">{msg.text}</div>
                     <span className="text-[10px] text-slate-400 px-1 font-mono">{msg.timestamp}</span>
                   </div>
@@ -670,7 +677,7 @@ export function CareerForgeCopilot() {
                               <button
                                 key={chip.label}
                                 onClick={() => handleSendMessage(chip.prompt)}
-                                className="flex items-center gap-2 p-2.5 rounded-xl bg-[#F4F3FF] hover:bg-[#EBE9FE] border border-[#E0DBFD] hover:border-[#6D5CE7] text-[#151827] hover:text-[#5B4BD8] transition text-[11px] font-semibold text-left cursor-pointer shadow-2xs"
+                                className="cf-bot-quick-chip flex items-center gap-2 p-2.5 rounded-xl bg-[#F4F3FF] hover:bg-[#EBE9FE] border border-[#E0DBFD] hover:border-[#6D5CE7] text-[#151827] hover:text-[#5B4BD8] transition text-[11px] font-semibold text-left cursor-pointer shadow-2xs"
                               >
                                 <Icon className="text-[#6D5CE7] text-xs shrink-0" />
                                 <span className="truncate">{chip.label}</span>
@@ -890,11 +897,16 @@ export function CareerForgeCopilot() {
             })}
 
             {isThinking && (
-              <div className="flex items-center gap-2 text-slate-500 text-xs py-1">
-                <span className="flex h-5 w-5 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 text-xs animate-spin">
-                  <FiZap />
+              <div className="cf-bot-msg-bot inline-flex items-center gap-2.5 text-xs py-2.5 px-3.5" role="status" aria-live="polite">
+                <span className="flex h-5 w-5 items-center justify-center rounded-lg bg-indigo-500/20 text-indigo-400 text-xs">
+                  <FiZap className="animate-pulse" />
                 </span>
-                <span className="font-medium animate-pulse">CareerForge is thinking…</span>
+                <span className="font-medium">CareerForge is thinking</span>
+                <span className="flex items-center gap-1" aria-hidden="true">
+                  <span className="h-1.5 w-1.5 rounded-full bg-indigo-400 animate-bounce" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-indigo-400 animate-bounce [animation-delay:0.15s]" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-indigo-400 animate-bounce [animation-delay:0.3s]" />
+                </span>
               </div>
             )}
 
@@ -1024,7 +1036,7 @@ export function CareerForgeCopilot() {
                   }
                   disabled={isThinking}
                   aria-label="Ask CareerForge AI Copilot"
-                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8F9FC] px-3.5 py-2 text-xs text-[#151827] placeholder:text-[#9CA3AF] focus:bg-white focus:border-[#6D5CE7] focus:outline-none focus:ring-1 focus:ring-[#6D5CE7] disabled:opacity-50 transition"
+                  className="cf-bot-input-field w-full rounded-xl border border-[#E5E7EB] bg-[#F8F9FC] px-3.5 py-2 text-xs text-[#151827] placeholder:text-[#9CA3AF] focus:bg-white focus:border-[#6D5CE7] focus:outline-none focus:ring-1 focus:ring-[#6D5CE7] disabled:opacity-50 transition"
                 />
               </div>
 

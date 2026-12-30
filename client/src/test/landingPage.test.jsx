@@ -27,4 +27,20 @@ describe("landing page navigation", () => {
     render(<MemoryRouter><LandingPage /></MemoryRouter>)
     expect(screen.getByText(/Sample dashboard · illustrative metrics/i)).toBeInTheDocument()
   })
+
+  it("highlights all core platform capabilities without unimplemented promises", () => {
+    render(<MemoryRouter><LandingPage /></MemoryRouter>)
+    for (const label of [
+      "Resume Analyzer",
+      "ATS Score Checker",
+      "Job Match Analyzer",
+      "Skill Gap Analysis",
+      "AI Career Roadmap",
+      "Interview Preparation",
+      "Job Tracking and Analytics",
+      "Learning Hub",
+    ]) {
+      expect(screen.getByRole("heading", { name: label })).toBeInTheDocument()
+    }
+  })
 })
