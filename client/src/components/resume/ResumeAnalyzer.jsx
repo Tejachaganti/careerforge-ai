@@ -4,6 +4,13 @@ import api, { getApiError } from "../../services/api"
 import jobAgentService from "../../services/jobAgent.service"
 import ResumeChat from "./ResumeChat"
 import {
+  AnalysisTrustBanner,
+  ExplainableCriteriaPanel,
+  SkillEvidenceBreakdown,
+  JdComparisonPanel,
+  RecommendationsAndLimitationsPanel,
+} from "./ResumeIntelligencePanels"
+import {
   Card,
   Button,
   ProgressBar,
@@ -45,6 +52,22 @@ const SKILL_CATEGORY_LABELS = {
 }
 
 function buildAiSuggestions(result) {
+  const structured =
+    result?.analysis?.structuredRecommendations ||
+    result?.review?.structuredRecommendations ||
+    []
+
+  if (Array.isArray(structured) && structured.length > 0) {
+    return structured.map((rec) => ({
+      id: rec.id,
+      title: rec.title,
+      type: rec.category,
+      current: rec.currentSnippet || rec.finding,
+      suggested: rec.suggestedImprovement,
+      reason: `${rec.reason} (Supporting evidence: ${rec.supportingEvidence})`,
+    }))
+  }
+
   const parsed = result?.extractedData || result?.parsedData || {}
   const exp = parsed.experience || {}
   const skills = parsed.skills || {}
@@ -56,33 +79,33 @@ function buildAiSuggestions(result) {
     const firstBullet = exp.highlights[0]
     list.push({
       id: "bullet-improve-1",
-      title: "Action-Oriented Metric Rewrite",
+      title: "Conditional Outcome & Clarity Refinement",
       type: "Experience Bullet",
       current: `"${firstBullet}"`,
-      suggested: `Spearheaded architecture enhancements delivering a 32% boost in processing throughput: ${firstBullet.replace(/^(worked on|responsible for|helped with)/i, "Engineered")}`,
-      reason: "Strengthens passive introductory phrasing with an executive action verb and quantified performance outcome.",
+      suggested: `If measurable metrics are available for this item, quantify your verified scope or reliability impact: ${firstBullet}`,
+      reason: "Strengthens bullet specificity using verified facts without inventing unconfirmed numbers.",
     })
   }
 
   if (gaps.length > 0) {
     list.push({
       id: "skill-add-1",
-      title: `Competency Contextualization: ${gaps[0]}`,
+      title: `Competency Alignment Check: ${gaps[0]}`,
       type: "Keyword Alignment",
       current: `Skill keyword "${gaps[0]}" is missing from your active resume text.`,
-      suggested: `Architected and deployed microservices utilizing ${gaps[0]} to ensure zero-downtime rollouts and resilient failover.`,
-      reason: "Directly satisfies ATS keyword scanner criteria for competitive engineering opportunities.",
+      suggested: `Only if you have genuine hands-on project or work experience with ${gaps[0]}, describe where you applied it cleanly.`,
+      reason: "Aligns verified competencies honestly with target role requirements.",
     })
   }
 
   if (summaryText) {
     list.push({
       id: "summary-improve-1",
-      title: "Executive Professional Summary Refinement",
+      title: "Executive Professional Summary Alignment",
       type: "Professional Summary",
       current: `"${summaryText}"`,
-      suggested: `Results-driven Software Engineer with ~${exp.estimatedYears || 3}+ years designing high-availability systems with ${(skills.allSkills || []).slice(0, 4).join(", ") || "modern stacks"}. Demonstrated track record delivering scalable features with measurable user impact.`,
-      reason: "Provides a crisp, 3-line executive elevator pitch optimized for ATS top-third scan patterns.",
+      suggested: `Software professional experienced in ${(skills.allSkills || []).slice(0, 4).join(", ") || "verified technical stacks"} focusing on reliable delivery grounded in documented projects.`,
+      reason: "Provides a focused top-third overview anchored strictly in extracted resume competencies.",
     })
   }
 
@@ -452,15 +475,54 @@ function ResumeAnalyzer() {
     }
   }
 
+  const handleBenchmarkJd = async (newJobDescription) => {
+    if (!result || !newJobDescription) return
+    const fallbackText = [
+      result.review?.executiveSummary || "",
+      Object.values(result.extractedData?.sections || {}).filter(Boolean).join("\n"),
+    ].filter(Boolean).join("\n\n")
+    if (fallbackText.length < 80) {
+      setShowUploadModal(true)
+      setJobDescriptionInput(newJobDescription)
+      setError("Re-upload or paste full resume text in the modal to benchmark against this Job Description.")
+      return
+    }
+    try {
+      setAnalyzing(true)
+      setError("")
+      const { data } = await api.post("/resumes/upload", {
+        documentId: result.documentId,
+        title: result.title || "Resume",
+        resumeText: fallbackText,
+        jobDescription: newJobDescription,
+      })
+      setResult(data)
+      setHistory((prev) => [data, ...prev.filter((item) => item.id !== data.id)])
+      setSuccessNotice("Benchmarked active resume against target Job Description.")
+    } catch (err) {
+      setError(getApiError(err, "Job description benchmark failed."))
+    } finally {
+      setAnalyzing(false)
+    }
+  }
+
   const handleDownloadSummary = () => {
     if (!result) return
     const summaryData = {
       title: result.title,
       version: result.version || 1,
+      scoreLabel: result.analysis?.scoreLabel || "Estimated ATS Compatibility Score",
       atsScore: result.atsScore,
+      confidence: result.analysis?.confidence || null,
+      analysisSource: result.rag?.analysisSource || result.review?.analysisSource || "deterministic_fallback",
       analysisDate: result.createdAt,
       overallVerdict: result.review?.overallVerdict || "Standard",
       categoryScores: result.analysis?.categoryScores || {},
+      criteriaBreakdown: result.analysis?.criteriaBreakdown || [],
+      skillEvidence: result.analysis?.skillEvidence || null,
+      jdComparison: result.analysis?.jdComparison || null,
+      structuredRecommendations: result.analysis?.structuredRecommendations || [],
+      limitations: result.analysis?.limitations || [],
       strengths: result.analysis?.strengths || [],
       missingKeywords: result.analysis?.missingKeywords || [],
       skills: result.extractedData?.skills?.allSkills || [],
@@ -503,15 +565,17 @@ function ResumeAnalyzer() {
 
   // Section Completeness Calculation
   const completenessChecks = useMemo(() => {
+    const certs = extractedData.certifications || {}
+    const internships = extractedData.internships || {}
     return [
       { name: "Profile / Contact", detected: Boolean(contactData.email || contactData.phone), details: contactData.email || "Email present" },
       { name: "Education", detected: Boolean(educationData.hasEducation || (educationData.degrees && educationData.degrees.length > 0)), details: educationData.degrees?.join(", ") || "Degrees verified" },
-      { name: "Experience", detected: Boolean(experienceData.hasWorkHistory || (experienceData.detectedRoles && experienceData.detectedRoles.length > 0)), details: `~${experienceData.estimatedYears || 0} years` },
-      { name: "Projects", detected: Boolean(projectsData.hasProjects || (projectsData.projectItems && projectsData.projectItems.length > 0)), details: `${projectsData.projectItems?.length || 0} projects found` },
+      { name: "Experience", detected: Boolean(experienceData.hasWorkHistory || internships.hasInternships || (experienceData.detectedRoles && experienceData.detectedRoles.length > 0)), details: `~${experienceData.estimatedYears || 0} years` },
+      { name: "Projects", detected: Boolean(projectsData.hasProjects || (projectsData.projectItems && projectsData.projectItems.length > 0)), details: `${projectsData.projectItems?.length || projectsData.entries?.length || 0} projects found` },
       { name: "Skills", detected: Boolean(extractedSkills.totalCount > 0 || (extractedSkills.allSkills && extractedSkills.allSkills.length > 0)), details: `${extractedSkills.totalCount || extractedSkills.allSkills?.length || 0} skills` },
-      { name: "Certifications", detected: false, details: "Not found in available evidence" },
+      { name: "Certifications", detected: Boolean(certs.hasCertifications || (certs.items && certs.items.length > 0)), details: certs.count > 0 ? `${certs.count} verified` : "Not found in available evidence" },
     ]
-  }, [contactData, educationData, experienceData, projectsData, extractedSkills])
+  }, [contactData, educationData, experienceData, projectsData, extractedSkills, extractedData])
 
   const completenessPercentage = useMemo(() => {
     const verified = completenessChecks.filter((c) => c.detected).length
@@ -706,12 +770,17 @@ function ResumeAnalyzer() {
       </Card>
 
       {/* ----------------------------------------------------------------- */}
+      {/* 2B. TRUST TELEMETRY & PARSING DIAGNOSTICS                         */}
+      {/* ----------------------------------------------------------------- */}
+      <AnalysisTrustBanner result={result} />
+
+      {/* ----------------------------------------------------------------- */}
       {/* 3. MAIN SCORE CARD (Visual Focus)                                 */}
       {/* ----------------------------------------------------------------- */}
       <Card variant="default" className="p-6 sm:p-8 bg-white border border-slate-200/80 rounded-2xl shadow-xs text-center space-y-6">
         <div className="space-y-1">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            Overall Resume Health
+            {result.analysis?.scoreLabel || "Estimated ATS Compatibility Score"}
           </span>
           <h2 className="text-lg font-bold text-slate-900">
             Resume Score
@@ -1045,6 +1114,17 @@ function ResumeAnalyzer() {
           </div>
         </div>
       </div>
+
+      {/* ----------------------------------------------------------------- */}
+      {/* 7. ADVANCED RAG INTELLIGENCE PANELS                               */}
+      {/* ----------------------------------------------------------------- */}
+      <ExplainableCriteriaPanel criteriaBreakdown={result.analysis?.criteriaBreakdown || result.ats?.criteriaBreakdown || []} />
+
+      <SkillEvidenceBreakdown skillEvidence={result.analysis?.skillEvidence || result.ats?.skillEvidence} />
+
+      <JdComparisonPanel result={result} onBenchmarkJd={handleBenchmarkJd} analyzing={analyzing} />
+
+      <RecommendationsAndLimitationsPanel result={result} />
 
       {/* ----------------------------------------------------------------- */}
       {/* DRAWER 1: ATS DETAILS DRAWER                                      */}
@@ -1676,19 +1756,34 @@ function ResumeAnalyzer() {
 
               {comparisonData && (
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2 mt-2">
-                  <h4 className="font-bold text-slate-900">
-                    Comparative Delta Overview
-                  </h4>
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-slate-900">
+                      Comparative Delta Overview
+                    </h4>
+                    <Badge variant={(comparisonData.scoreChange ?? 0) >= 0 ? "emerald" : "rose"} size="sm">
+                      {(comparisonData.scoreChange ?? 0) >= 0 ? `+${comparisonData.scoreChange || 0}` : comparisonData.scoreChange} pts
+                    </Badge>
+                  </div>
                   <div className="grid grid-cols-2 gap-2 text-center">
                     <div className="p-2 bg-white rounded-lg border border-slate-100">
                       <span className="text-slate-400 block text-[10px]">Left Score</span>
-                      <span className="font-bold text-slate-800">{comparisonData.left?.score || 0}%</span>
+                      <span className="font-bold text-slate-800">{comparisonData.left?.atsScore ?? comparisonData.left?.score ?? 0}%</span>
                     </div>
                     <div className="p-2 bg-white rounded-lg border border-slate-100">
                       <span className="text-slate-400 block text-[10px]">Right Score</span>
-                      <span className="font-bold text-slate-800">{comparisonData.right?.score || 0}%</span>
+                      <span className="font-bold text-slate-800">{comparisonData.right?.atsScore ?? comparisonData.right?.score ?? 0}%</span>
                     </div>
                   </div>
+                  {comparisonData.addedSkills?.length > 0 && (
+                    <p className="text-[11px] text-emerald-700">
+                      <span className="font-semibold">Added Skills:</span> {comparisonData.addedSkills.join(", ")}
+                    </p>
+                  )}
+                  {comparisonData.resolvedWeaknesses?.length > 0 && (
+                    <p className="text-[11px] text-indigo-700">
+                      <span className="font-semibold">Resolved Weaknesses:</span> {comparisonData.resolvedWeaknesses.length}
+                    </p>
+                  )}
                 </div>
               )}
             </div>

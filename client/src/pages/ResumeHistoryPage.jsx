@@ -146,6 +146,20 @@ function ResumeHistoryPage() {
                   : "No regressions detected."}
               </p>
             </div>
+            <div className="rounded-xl bg-white p-3.5 border border-slate-200/70 space-y-1">
+              <span className="font-bold text-indigo-700 block">Added Skills &amp; Sections</span>
+              <p className="text-slate-600">
+                {comparison.addedSkills?.length
+                  ? `Skills added: ${comparison.addedSkills.join(", ")}`
+                  : "No newly detected skills between versions."}
+              </p>
+            </div>
+            <div className="rounded-xl bg-white p-3.5 border border-slate-200/70 space-y-1">
+              <span className="font-bold text-slate-800 block">Resolved vs. Remaining Issues</span>
+              <p className="text-slate-600">
+                Resolved weaknesses: {comparison.resolvedWeaknesses?.length ?? 0} · Remaining weaknesses: {comparison.remainingWeaknesses?.length ?? 0}
+              </p>
+            </div>
           </div>
         </Card>
       )}

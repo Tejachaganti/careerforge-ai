@@ -866,5 +866,8 @@ module.exports = {
   JobMatchService,
   buildEvidenceSummary,
   locationFit,
+  canonical,
+  matches,
+  SKILL_ALIASES,
   jobMatchService: new JobMatchService(),
 };

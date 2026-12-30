@@ -98,6 +98,13 @@ class DocumentIngestion {
   }
   async createChunks(document) {
     const baseMetadata = this.publicMetadata(document);
+    if (String(document?.type || baseMetadata?.type || "").toLowerCase() === "resume") {
+      const { createSectionAwareResumeChunks } = require("../services/resume/resumeRag.service");
+      const sectionChunks = createSectionAwareResumeChunks(document, baseMetadata);
+      if (sectionChunks.length > 0) {
+        return sectionChunks;
+      }
+    }
     const documents = this.ai.loadText(document.content, baseMetadata, "text");
     const chunks = await this.ai.split(documents);
     return chunks.map((chunk, index) => {
