@@ -422,11 +422,78 @@ const INTERVIEW_QUESTION_BANK = {
       timeLimitSeconds: 180,
     },
   ],
+
+  // ==========================================
+  // CODING & PROBLEM SOLVING
+  // ==========================================
+  coding: [
+    {
+      questionId: "int_code_easy_1",
+      question: "Given an array of integers where every element except one appears twice, how would you find the unique element in O(n) time and O(1) auxiliary space? Explain why your approach works.",
+      category: "coding",
+      difficulty: "easy",
+      expectedTopics: ["XOR properties", "hash map trade-offs", "O(n) time complexity", "O(1) space complexity", "edge cases"],
+      timeLimitSeconds: 180,
+    },
+    {
+      questionId: "int_code_easy_2",
+      question: "How would you detect whether a singly linked list contains a cycle without allocating extra memory, and how would you locate the exact starting node of that cycle?",
+      category: "coding",
+      difficulty: "easy",
+      expectedTopics: ["Floyd cycle detection", "slow and fast pointers", "proof intuition", "O(1) space", "null checks"],
+      timeLimitSeconds: 180,
+    },
+    {
+      questionId: "int_code_med_1",
+      question: "Design and analyze an LRU Cache supporting O(1) average time complexity for both get and put operations. What underlying data structures work together and why?",
+      category: "coding",
+      difficulty: "medium",
+      expectedTopics: ["hash map", "doubly linked list", "O(1) eviction", "cache capacity bounds", "concurrent thread safety"],
+      timeLimitSeconds: 210,
+    },
+    {
+      questionId: "int_code_med_2",
+      question: "Given a stream of API timestamps per user, how would you implement a sliding-window rate limiter algorithm cleanly in memory or Redis, and what are its time/space costs?",
+      category: "coding",
+      difficulty: "medium",
+      expectedTopics: ["sliding window log", "token bucket", "sorted set or deque", "amortized O(1)", "clock skew"],
+      timeLimitSeconds: 210,
+    },
+    {
+      questionId: "int_code_med_3",
+      question: "Walk through how you would merge k sorted arrays or linked streams efficiently. Compare min-heap merging vs divide-and-conquer pairwise merging.",
+      category: "coding",
+      difficulty: "medium",
+      expectedTopics: ["priority queue / min-heap", "O(N log k) complexity", "divide and conquer", "memory overhead", "empty input handling"],
+      timeLimitSeconds: 210,
+    },
+    {
+      questionId: "int_code_hard_1",
+      question: "How would you implement an autocomplete / top-K search suggestion engine using a Trie or compressed prefix tree while keeping memory footprint and update latency bounded under heavy write traffic?",
+      category: "coding",
+      difficulty: "hard",
+      expectedTopics: ["Trie / radix tree", "top-K caching per node", "frequency decay", "memory compression", "read/write trade-offs"],
+      timeLimitSeconds: 240,
+    },
+    {
+      questionId: "int_code_hard_2",
+      question: "Design a thread-safe asynchronous task scheduler with priority queues, dependency DAG resolution, and cycle detection. Explain deadlock prevention and starvation avoidance.",
+      category: "coding",
+      difficulty: "hard",
+      expectedTopics: ["topological sort", "Kahn algorithm cycle check", "priority heap", "aging / fairness", "cancellation semantics"],
+      timeLimitSeconds: 240,
+    },
+  ],
 };
+
+const {
+  computeInterviewQuestionHash,
+  detectDuplicateQuestion,
+} = require("./interviewQuestionUniqueness.service");
 
 function normalizeRoleKey(role) {
   const clean = String(role || "").trim().toLowerCase();
-  if (clean.includes("data") || clean.includes("analyst") || clean.includes("analytics")) {
+  if (clean.includes("data") || clean.includes("analyst") || clean.includes("analytics") || clean.includes("ml") || clean.includes("ai")) {
     return "data_analyst";
   }
   if (clean.includes("front") || clean.includes("ui") || clean.includes("react") || clean.includes("web")) {
@@ -443,11 +510,11 @@ function normalizeRoleKey(role) {
 
 /**
  * High-yield, role & mode-calibrated question selector with:
- * 1. Role specialization (Frontend, Backend, Data Analyst, Software Engineer)
- * 2. Mode specialization (Technical, Behavioral, HR, Mixed full simulation)
+ * 1. Role specialization (Frontend, Backend, Full Stack, Data Analyst, Software Engineer)
+ * 2. Mode specialization (Technical, Behavioral, HR, Coding, Role-Specific, Mixed full simulation)
  * 3. Difficulty calibration (easy, medium, hard)
- * 4. Weak-skill prioritization from Career Intelligence
- * 5. Persistent anti-repetition: unseen questions preferred, exhaustion reuse marked as isReview: true
+ * 4. Weak-skill & specialization prioritization + mastered-skill down-weighting
+ * 5. Persistent anti-repetition using IDs and normalized/lexical duplicate checks
  */
 function getCuratedInterviewQuestions({
   type = "technical",
@@ -455,19 +522,32 @@ function getCuratedInterviewQuestions({
   difficulty = "medium",
   count = 4,
   excludedIds = [],
+  excludedQuestions = [],
   weakSkills = [],
   strongSkills = [],
+  masteredSkills = [],
+  specialization = "",
 } = {}) {
   const excludedSet = new Set((excludedIds || []).map(String));
+  const priorList = [
+    ...(excludedQuestions || []),
+    ...Array.from(excludedSet).map((id) => ({ questionId: id })),
+  ];
   const roleKey = normalizeRoleKey(targetRole);
 
   const weakSkillsLower = (weakSkills || []).map((s) => String(s).toLowerCase().trim()).filter(Boolean);
+  const masteredLower = new Set(
+    [...(strongSkills || []), ...(masteredSkills || [])]
+      .map((s) => String(s).toLowerCase().trim())
+      .filter(Boolean)
+  );
+  const specLower = String(specialization || "").trim().toLowerCase();
 
   function scoreQuestionRelevance(q) {
     let score = 0;
     // Prefer matching difficulty
     if (q.difficulty === difficulty) {
-      score += 5;
+      score += 6;
     } else if (
       (difficulty === "medium" && (q.difficulty === "easy" || q.difficulty === "hard")) ||
       (difficulty === "hard" && q.difficulty === "medium") ||
@@ -476,10 +556,15 @@ function getCuratedInterviewQuestions({
       score += 2;
     }
 
-    // Boost if question addresses a detected weak skill from Career Intelligence
+    const qTextLower = q.question.toLowerCase();
+    const topicsLower = (q.expectedTopics || []).map((t) => String(t).toLowerCase());
+
+    if (specLower && (qTextLower.includes(specLower) || topicsLower.some((t) => t.includes(specLower)))) {
+      score += 8;
+    }
+
+    // Boost if question addresses a detected weak skill
     if (weakSkillsLower.length > 0) {
-      const qTextLower = q.question.toLowerCase();
-      const topicsLower = (q.expectedTopics || []).map((t) => t.toLowerCase());
       for (const skill of weakSkillsLower) {
         if (qTextLower.includes(skill) || topicsLower.some((t) => t.includes(skill))) {
           score += 10;
@@ -488,40 +573,81 @@ function getCuratedInterviewQuestions({
       }
     }
 
+    // Down-weight basic questions covering already mastered topics unless difficulty is hard
+    if (masteredLower.size > 0 && q.difficulty === "easy") {
+      for (const mastered of masteredLower) {
+        if (qTextLower.includes(mastered) || topicsLower.some((t) => t.includes(mastered))) {
+          score -= 5;
+          break;
+        }
+      }
+    }
+
     return score;
   }
 
-  function pickFromPool(candidatePool, targetCount) {
-    // Separate unattempted vs already attempted questions
-    const unattempted = candidatePool.filter((q) => !excludedSet.has(q.questionId));
-    const attempted = candidatePool.filter((q) => excludedSet.has(q.questionId));
+  function enrichQuestion(q, isReview) {
+    const firstTopic = (q.expectedTopics && q.expectedTopics[0]) || q.category || "fundamentals";
+    return {
+      ...q,
+      skillTags: Array.isArray(q.expectedTopics) ? q.expectedTopics.slice(0, 3) : [],
+      conceptTag: String(firstTopic),
+      learningObjective: `${q.category || "technical"}:${String(firstTopic).toLowerCase()}`,
+      questionHash: computeInterviewQuestionHash(q.question),
+      generationSource: "curated_fallback",
+      isReview,
+    };
+  }
 
-    // Sort unattempted by relevance score
+  function pickFromPool(candidatePool, targetCount) {
+    const unattempted = [];
+    const attempted = [];
+
+    for (const q of candidatePool) {
+      const dup = detectDuplicateQuestion(q, priorList);
+      if (dup.isDuplicate) {
+        attempted.push(q);
+      } else {
+        unattempted.push(q);
+      }
+    }
+
     unattempted.sort((a, b) => scoreQuestionRelevance(b) - scoreQuestionRelevance(a));
 
     if (unattempted.length >= targetCount) {
-      return unattempted.slice(0, targetCount).map((q) => ({
-        ...q,
-        isReview: false,
-      }));
+      return unattempted.slice(0, targetCount).map((q) => enrichQuestion(q, false));
     }
 
-    // If unattempted pool is exhausted, recycle oldest attempted questions and mark them as deliberate review
     const needed = targetCount - unattempted.length;
     attempted.sort((a, b) => scoreQuestionRelevance(b) - scoreQuestionRelevance(a));
 
-    const selectedUnattempted = unattempted.map((q) => ({ ...q, isReview: false }));
-    const selectedRecycled = attempted.slice(0, needed).map((q) => ({ ...q, isReview: true }));
+    const selectedUnattempted = unattempted.map((q) => enrichQuestion(q, false));
+    const selectedRecycled = attempted.slice(0, needed).map((q) => enrichQuestion(q, true));
 
     return [...selectedUnattempted, ...selectedRecycled].slice(0, targetCount);
   }
 
   let selected = [];
 
-  if (type === "technical") {
-    const pool = (INTERVIEW_QUESTION_BANK[roleKey] || INTERVIEW_QUESTION_BANK.software_engineer).map((q) => ({
+  if (type === "technical" || type === "role_specific") {
+    const basePool = INTERVIEW_QUESTION_BANK[roleKey] || INTERVIEW_QUESTION_BANK.software_engineer;
+    const expandedPool =
+      type === "role_specific"
+        ? [...basePool, ...(INTERVIEW_QUESTION_BANK.software_engineer || [])]
+        : basePool;
+    const pool = expandedPool.map((q) => ({
       ...q,
-      category: "technical",
+      category: type === "role_specific" ? "role_specific" : "technical",
+      role: targetRole,
+    }));
+    selected = pickFromPool(pool, count);
+  } else if (type === "coding") {
+    const pool = [
+      ...(INTERVIEW_QUESTION_BANK.coding || []),
+      ...(INTERVIEW_QUESTION_BANK.software_engineer || []).filter((q) => q.difficulty !== "easy"),
+    ].map((q) => ({
+      ...q,
+      category: "coding",
       role: targetRole,
     }));
     selected = pickFromPool(pool, count);
@@ -540,10 +666,14 @@ function getCuratedInterviewQuestions({
     }));
     selected = pickFromPool(pool, count);
   } else if (type === "mixed") {
-    // Full mock assessment simulation: balanced sequence across HR, Technical, Behavioral
     const techPool = (INTERVIEW_QUESTION_BANK[roleKey] || INTERVIEW_QUESTION_BANK.software_engineer).map((q) => ({
       ...q,
       category: "technical",
+      role: targetRole,
+    }));
+    const codingPool = (INTERVIEW_QUESTION_BANK.coding || []).map((q) => ({
+      ...q,
+      category: "coding",
       role: targetRole,
     }));
     const behPool = INTERVIEW_QUESTION_BANK.behavioral.map((q) => ({
@@ -557,13 +687,12 @@ function getCuratedInterviewQuestions({
       role: targetRole,
     }));
 
-    // Target breakdown for 4-question session: 1 HR intro, 2 Technical, 1 Behavioral
     const hrCount = Math.max(1, Math.floor(count * 0.25));
     const behCount = Math.max(1, Math.floor(count * 0.25));
     const techCount = Math.max(1, count - hrCount - behCount);
 
     const pickedHr = pickFromPool(hrPool, hrCount);
-    const pickedTech = pickFromPool(techPool, techCount);
+    const pickedTech = pickFromPool([...techPool, ...codingPool], techCount);
     const pickedBeh = pickFromPool(behPool, behCount);
 
     selected = [...pickedHr, ...pickedTech, ...pickedBeh].slice(0, count);

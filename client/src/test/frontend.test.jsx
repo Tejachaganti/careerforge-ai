@@ -425,10 +425,12 @@ describe("Frontend Automated Test Suite — CareerForge AI", () => {
       );
 
       expect(screen.getByText("Dashboard")).toBeInTheDocument();
+      expect(screen.getByText("Learning Hub")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /YouTube AI Tutor/i })).not.toBeInTheDocument();
       expect(screen.getByText("AI Assistant")).toBeInTheDocument();
       expect(screen.getByText("Resume Analyzer")).toBeInTheDocument();
       expect(screen.getByText("Career Roadmap")).toBeInTheDocument();
-      expect(screen.getByText("Interview Prep")).toBeInTheDocument();
+      expect(screen.getByText("Mock Interview Studio")).toBeInTheDocument();
       expect(screen.getByText("Automations")).toBeInTheDocument();
       expect(screen.getByText("CareerForge workspace")).toBeInTheDocument();
     });
@@ -1131,7 +1133,7 @@ describe("Frontend Automated Test Suite — CareerForge AI", () => {
       );
 
       // Verify Header
-      expect(screen.getByText("Interview Preparation")).toBeInTheDocument();
+      expect(screen.getByText("Mock Interview Studio")).toBeInTheDocument();
       expect(screen.getByText("AI INTERVIEW PRACTICE")).toBeInTheDocument();
 
       // Verify Readiness Overview

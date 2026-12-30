@@ -2,18 +2,51 @@ import api from "./api";
 
 const interviewService = {
   /**
-   * Create an interview session and generate structured questions.
+   * Fetch candidate interview context (resume status, skills, weak/mastered areas, recommended next round).
    */
-  async createSession({ type = "technical", targetRole = "", company = "", difficulty = "medium", count = 4, questions, jobId = "" }) {
-    const response = await api.post("/interview/session", {
+  async getContext({ targetRole = "", specialization = "", useResume = true } = {}) {
+    try {
+      const response = await api.get("/interview/context", {
+        params: { targetRole, specialization, useResume: String(useResume) },
+      });
+      return response.data?.data || null;
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Create an interview session and generate dynamic/adaptive structured questions.
+   */
+  async createSession({
+    type = "technical",
+    targetRole = "",
+    company = "",
+    experienceLevel = "mid",
+    specialization = "",
+    difficulty = "medium",
+    count = 4,
+    useResume = true,
+    adaptiveEnabled = true,
+    questions,
+    jobId = "",
+  }) {
+    const payload = {
       type,
       targetRole,
       company,
+      experienceLevel,
+      specialization,
       difficulty,
       count,
-      questions,
+      useResume,
+      adaptiveEnabled,
       jobId,
-    });
+    };
+    if (Array.isArray(questions) && questions.length > 0) {
+      payload.questions = questions;
+    }
+    const response = await api.post("/interview/session", payload);
     return response.data?.data || null;
   },
 
@@ -34,6 +67,22 @@ const interviewService = {
    */
   async startSession(sessionId) {
     const response = await api.post(`/interview/session/${sessionId}/start`);
+    return response.data?.data || null;
+  },
+
+  /**
+   * Turn-by-turn adaptive answer submission: returns structured feedback + adapted next question.
+   */
+  async submitAnswer(
+    sessionId,
+    { questionId, answer = "", timeTakenSeconds = null, requestAdaptiveNext = true }
+  ) {
+    const response = await api.post(`/interview/session/${sessionId}/answer`, {
+      questionId,
+      answer,
+      timeTakenSeconds,
+      requestAdaptiveNext,
+    });
     return response.data?.data || null;
   },
 

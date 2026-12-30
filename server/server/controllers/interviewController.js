@@ -3,13 +3,13 @@
 const { interviewService } = require("../services/interview/interview.service");
 const { interviewEvaluationService } = require("../services/interview/interviewEvaluation.service");
 const { interviewPerformanceService } = require("../services/interview/interviewPerformance.service");
-const { getCuratedInterviewQuestions } = require("../services/interview/interviewQuestionBank");
+const { interviewEngineService } = require("../services/interview/interviewEngine.service");
+const { detectDuplicateQuestion } = require("../services/interview/interviewQuestionUniqueness.service");
 const { careerContextService } = require("../services/career/careerContext.service");
 const { interviewCareerBridgeService } = require("../services/career/interviewCareerBridge.service");
+const { aiEngine } = require("../ai/services/aiEngine");
 const InterviewAttempt = require("../models/InterviewAttempt");
-const InterviewQuestionAttempt = require("../models/InterviewQuestionAttempt");
 const Job = require("../models/Job");
-const AI = require("../ai");
 
 function sendError(res, error) {
   console.error("INTERVIEW ERROR:", error);
@@ -29,83 +29,65 @@ function sendError(res, error) {
 }
 
 /**
- * Generate interview questions based on type, role, difficulty, and weak skills with persistent anti-repetition.
+ * Generate interview questions dynamically using candidate context, resume data (when enabled),
+ * difficulty calibration, and persistent duplicate prevention.
  */
 async function generateInterviewQuestions({
   userId,
   type = "technical",
   targetRole = "General Technical Role",
+  company = "",
+  experienceLevel = "mid",
+  specialization = "",
   difficulty = "medium",
   count = 4,
   weakSkills = [],
-  strongSkills = [],
+  useResume = true,
 }) {
-  let excludedIds = [];
-  if (userId) {
-    try {
-      excludedIds = await interviewService.getAttemptedQuestionIds(userId);
-    } catch (_) {
-      // Safe fallback
-    }
-  }
-
-  // First try AI question generation if explicitly enabled
-  if (process.env.INTERVIEW_AI_MODE === "ai") {
-    const prompt = `You are a senior technical hiring manager and interview coach.
-Generate exactly ${count} realistic interview questions for a candidate applying for the role of ${targetRole}.
-Interview Type: ${type}
-Difficulty Level: ${difficulty}
-Weak skills to probe: ${weakSkills.join(", ") || "None specified"}
-Avoid these already asked question IDs: ${excludedIds.slice(-30).join(", ")}
-
-Return ONLY a JSON array with this exact structure:
-[
-  {
-    "questionId": "int_ai_${Date.now()}_1",
-    "question": "The question text here...",
-    "category": "${type}",
-    "difficulty": "${difficulty}",
-    "expectedTopics": ["topic1", "topic2"],
-    "timeLimitSeconds": 180
-  }
-]`;
-
-    try {
-      const aiResponse = await AI.ask({ prompt });
-      const text = typeof aiResponse === "string" ? aiResponse : (aiResponse.reply || aiResponse.answer || JSON.stringify(aiResponse));
-      const cleaned = text.replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/\s*```$/i, "").trim();
-      const start = cleaned.indexOf("[");
-      const end = cleaned.lastIndexOf("]");
-      if (start >= 0 && end > start) {
-        const parsed = JSON.parse(cleaned.slice(start, end + 1));
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((item, idx) => ({
-            questionId: item.questionId || `int_ai_${Date.now()}_${idx + 1}`,
-            question: String(item.question || "").trim(),
-            category: item.category || type,
-            difficulty: item.difficulty || difficulty,
-            expectedTopics: Array.isArray(item.expectedTopics) ? item.expectedTopics : [],
-            timeLimitSeconds: Number(item.timeLimitSeconds) || 180,
-            isReview: false,
-          }));
-        }
-      }
-    } catch (err) {
-      console.warn("AI Question generation fallback triggered:", err.message);
-    }
-  }
-
-  // High-yield curated role-specific bank with anti-repetition, difficulty calibration, and weak-skill matching
-  return getCuratedInterviewQuestions({
+  const generated = await interviewEngineService.generateSessionQuestions({
+    userId,
     type,
     targetRole,
+    company,
+    experienceLevel,
+    specialization,
     difficulty,
     count,
-    excludedIds,
+    useResume,
     weakSkills,
-    strongSkills,
   });
+  return generated.questions;
 }
+
+const getContext = async (req, res) => {
+  try {
+    const userId = req.user?._id || req.user?.id || req.user;
+    const { targetRole = "", specialization = "", useResume = "true" } = req.query || {};
+    const [context, performance] = await Promise.all([
+      interviewEngineService.gatherCandidateContext(userId, {
+        useResume: String(useResume) !== "false",
+        targetRole: String(targetRole || "").trim(),
+        specialization: String(specialization || "").trim(),
+      }),
+      interviewPerformanceService.analyze(userId).catch(() => null),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        ...context,
+        priorQuestionsCount: Array.isArray(context.priorQuestions)
+          ? context.priorQuestions.length
+          : 0,
+        priorQuestions: undefined,
+        performanceSummary: performance || null,
+        recommendedNextInterview: performance?.recommendedNextInterview || null,
+      },
+    });
+  } catch (error) {
+    return sendError(res, error);
+  }
+};
 
 const createSession = async (req, res) => {
   try {
@@ -113,6 +95,10 @@ const createSession = async (req, res) => {
     const {
       type = "technical",
       company = "",
+      experienceLevel = "mid",
+      specialization = "",
+      useResume = true,
+      adaptiveEnabled = true,
       count = 4,
       questions,
       jobId = "",
@@ -130,12 +116,6 @@ const createSession = async (req, res) => {
       } catch (_) {}
     }
 
-    // 1. Resolve target role following canonical priority hierarchy:
-    // (a) explicit request targetRole
-    // (b) linked job role (from Job Match / saved jobs)
-    // (c) active career goal / targetRole from profile
-    // (d) resume-derived target role
-    // (e) generic fallback
     let resolvedRole = typeof req.body?.targetRole === "string" ? req.body.targetRole.trim() : "";
     let resolvedCompany = typeof company === "string" ? company.trim() : "";
 
@@ -144,15 +124,18 @@ const createSession = async (req, res) => {
       if (!resolvedCompany && linkedJob.company) resolvedCompany = linkedJob.company;
     }
 
-    let careerContext = null;
-
-    if (userId) {
-      try {
-        careerContext = await careerContextService.getContext(userId);
-      } catch (_) {
-        // Fallback if career context unavailable
-      }
-    }
+    const [careerContext, engineContext] = await Promise.all([
+      userId ? careerContextService.getContext(userId).catch(() => null) : null,
+      userId
+        ? interviewEngineService
+            .gatherCandidateContext(userId, {
+              useResume: Boolean(useResume),
+              targetRole: resolvedRole,
+              specialization: String(specialization || "").trim(),
+            })
+            .catch(() => null)
+        : null,
+    ]);
 
     if (!resolvedRole) {
       resolvedRole =
@@ -160,34 +143,60 @@ const createSession = async (req, res) => {
         (typeof careerContext?.careerGoal === "string" && careerContext.careerGoal.trim()) ||
         (typeof careerContext?.profile?.targetRole === "string" && careerContext.profile.targetRole.trim()) ||
         (typeof careerContext?.profile?.careerGoal === "string" && careerContext.profile.careerGoal.trim()) ||
-        (typeof careerContext?.resume?.ats?.targetRole === "string" && careerContext.resume.ats.targetRole.trim()) ||
+        (typeof engineContext?.targetRole === "string" && engineContext.targetRole.trim()) ||
         "General Technical Role";
     }
 
-    // 2. Determine adaptive difficulty if not explicitly set or set to "adaptive"
     let resolvedDifficulty = req.body?.difficulty;
     if (!resolvedDifficulty || resolvedDifficulty === "adaptive") {
       resolvedDifficulty = await interviewService.calculateAdaptiveDifficulty(userId, "medium");
     }
 
-    // 3. Extract weak skills from Career Intelligence & Job requirements to probe remediation areas
     const jobSkills = Array.isArray(linkedJob?.skills) ? linkedJob.skills : [];
-    const weakSkills = [
-      ...jobSkills,
-      ...(careerContext?.interview?.weaknesses || []),
-      ...(careerContext?.practice?.weaknesses || []),
-    ];
+    const weakSkills = Array.from(
+      new Set([
+        ...jobSkills,
+        ...(careerContext?.interview?.weaknesses || []).map((w) => (typeof w === "string" ? w : w?.area || "")),
+        ...(careerContext?.practice?.weaknesses || []).map((w) => (typeof w === "string" ? w : w?.area || "")),
+        ...(engineContext?.weakSkills || []),
+      ].filter(Boolean))
+    );
 
     let sessionQuestions = questions;
+    let generationSource = "custom";
+    let resumeContextUsed = false;
+
     if (!Array.isArray(sessionQuestions) || sessionQuestions.length === 0) {
-      sessionQuestions = await generateInterviewQuestions({
+      const generated = await interviewEngineService.generateSessionQuestions({
         userId,
         type,
         targetRole: resolvedRole,
+        company: resolvedCompany,
+        experienceLevel: String(experienceLevel || engineContext?.experienceLevel || "mid").trim(),
+        specialization: String(specialization || "").trim(),
         difficulty: resolvedDifficulty,
         count: Math.min(Math.max(Number(count) || 4, 1), 10),
+        useResume: Boolean(useResume),
         weakSkills,
+        candidateContext: engineContext,
       });
+      sessionQuestions = generated.questions;
+      generationSource = generated.generationSource;
+      resumeContextUsed = Boolean(generated.resumeContextUsed);
+    } else {
+      // Deduplicate even custom-passed question lists against prior user attempts when possible
+      const priorList = engineContext?.priorQuestions || [];
+      sessionQuestions = sessionQuestions.filter((q, idx) => {
+        const dup = detectDuplicateQuestion(q, sessionQuestions.slice(0, idx));
+        return !dup.isDuplicate;
+      });
+      if (priorList.length > 0 && sessionQuestions.length > 0) {
+        sessionQuestions = sessionQuestions.map((q) => {
+          const dup = detectDuplicateQuestion(q, priorList);
+          return dup.isDuplicate ? { ...q, isReview: true } : q;
+        });
+      }
+      resumeContextUsed = Boolean(useResume && engineContext?.resumeAvailable);
     }
 
     const session = await interviewService.createSession({
@@ -196,6 +205,12 @@ const createSession = async (req, res) => {
       targetRole: resolvedRole,
       company: resolvedCompany,
       difficulty: resolvedDifficulty,
+      experienceLevel: String(experienceLevel || engineContext?.experienceLevel || "mid").trim(),
+      specialization: String(specialization || "").trim(),
+      useResume: Boolean(useResume),
+      resumeContextUsed,
+      adaptiveEnabled: adaptiveEnabled !== false,
+      generationSource,
       questions: sessionQuestions,
       jobId: linkedJob?.jobId || (linkedJob?._id ? String(linkedJob._id) : (jobId ? String(jobId).trim() : "")),
     });
@@ -365,20 +380,30 @@ const generateFollowUp = async (req, res) => {
 
     let followUpText = "";
 
-    if (process.env.INTERVIEW_AI_MODE === "ai") {
-      const prompt = `You are a senior technical interviewer conducting a mock interview for the role of ${session.targetRole || "Software Engineer"}.
+    const prompt = `You are a senior technical interviewer conducting a mock interview for the role of ${session.targetRole || "Software Engineer"}.
 Candidate was asked: "${questionObj.question}"
 Candidate answered: "${answerText}"
 
 Generate a single, direct, probing follow-up question (1-2 sentences maximum) that tests the candidate's depth, edge-case consideration, or concrete metrics based specifically on what they just said. Do NOT repeat the original question.`;
-      try {
-        const aiResponse = await AI.ask({ prompt });
-        const text = typeof aiResponse === "string" ? aiResponse : (aiResponse.reply || aiResponse.answer || "");
-        if (text && text.length > 10) {
-          followUpText = text.replace(/^"|"$/g, "").trim();
+    try {
+      const text = await aiEngine.generate(
+        [
+          { role: "system", content: "Return ONLY the concise follow-up question." },
+          { role: "user", content: prompt },
+        ],
+        {
+          temperature: 0.35,
+          maxPromptTokens: 1600,
+          maxTokens: 350,
+          timeoutMs: 12000,
+          modelKwargs: { reasoning: { effort: "low" } },
+          requestPath: "interview/follow-up",
         }
-      } catch (_) {}
-    }
+      );
+      if (text && text.trim().length > 10) {
+        followUpText = text.replace(/^"|"$/g, "").trim();
+      }
+    } catch (_) {}
 
     if (!followUpText) {
       if (isBehavioral) {
@@ -404,6 +429,136 @@ Generate a single, direct, probing follow-up question (1-2 sentences maximum) th
     return res.status(200).json({
       success: true,
       data: followUp,
+    });
+  } catch (error) {
+    return sendError(res, error);
+  }
+};
+
+/**
+ * Turn-by-turn single answer submission: evaluates submitted answer immediately,
+ * updates question attempt + skill mastery, and returns adaptive next-question updates
+ * if there is a next slot in the session.
+ */
+const submitAnswer = async (req, res) => {
+  try {
+    const userId = req.user?._id || req.user?.id || req.user;
+    const sessionId = req.params.id || req.params.sessionId;
+    const {
+      questionId,
+      answer = "",
+      timeTakenSeconds = null,
+      requestAdaptiveNext = true,
+    } = req.body || {};
+
+    if (!questionId) {
+      return res.status(400).json({ message: "questionId is required." });
+    }
+
+    const session = await InterviewAttempt.findOne({ userId, sessionId });
+    if (!session) {
+      return res.status(404).json({ message: "Interview session was not found." });
+    }
+    if (session.status === "completed") {
+      return res.status(400).json({ message: "Interview session is already completed." });
+    }
+
+    const qIdx = (session.questions || []).findIndex(
+      (q) => String(q.questionId) === String(questionId)
+    );
+    if (qIdx < 0) {
+      return res.status(404).json({ message: "Question not found in interview session." });
+    }
+    const questionObj = session.questions[qIdx];
+    const cleanAnswer = String(answer || "").trim();
+
+    // Merge this answer with existing session answers cleanly
+    const priorAnswers = Array.isArray(session.answers)
+      ? session.answers.filter((a) => String(a.questionId) !== String(questionId))
+      : [];
+    const mergedAnswers = [
+      ...priorAnswers,
+      {
+        questionId: String(questionId),
+        answer: cleanAnswer,
+        timeTakenSeconds:
+          Number.isFinite(Number(timeTakenSeconds)) ? Number(timeTakenSeconds) : null,
+        answered: Boolean(cleanAnswer),
+      },
+    ];
+
+    await interviewService.submit({
+      userId,
+      sessionId,
+      answers: mergedAnswers,
+    });
+
+    // Immediate structured evaluation for this turn
+    const turnEvaluation = await interviewEvaluationService.evaluateSingleTurn({
+      question: questionObj,
+      answer: { questionId, answer: cleanAnswer },
+      targetRole: session.targetRole,
+      type: session.type,
+      difficulty: session.difficulty,
+      experienceLevel: session.experienceLevel || "mid",
+    });
+
+    await interviewService.updateSkillMasteryFromReviews(userId, session, [
+      turnEvaluation,
+    ]);
+
+    let adaptation = null;
+    let updatedNextQuestion = null;
+
+    const hasNextSlot = qIdx + 1 < (session.questions || []).length;
+    if (requestAdaptiveNext && session.adaptiveEnabled !== false && hasNextSlot) {
+      const candidateContext = await interviewEngineService
+        .gatherCandidateContext(userId, {
+          useResume: Boolean(session.useResume),
+          targetRole: session.targetRole,
+          specialization: session.specialization,
+        })
+        .catch(() => null);
+
+      const adaptiveResult = await interviewEngineService
+        .selectOrGenerateAdaptiveNextQuestion({
+          userId,
+          session,
+          currentQuestion: questionObj,
+          turnEvaluation,
+          priorHistoryQuestions: candidateContext?.priorQuestions || [],
+          candidateContext,
+        })
+        .catch(() => null);
+
+      if (adaptiveResult?.nextQuestion) {
+        adaptation = adaptiveResult.adaptation;
+        // Swap the upcoming slot only if adaptive logic escalated OR targeted a weak missing concept
+        if (
+          adaptation?.mode === "explore_missing_concept" ||
+          adaptation?.mode === "harder_deep_dive" ||
+          adaptation?.mode === "escalate_skip_basics"
+        ) {
+          updatedNextQuestion = await interviewService.replaceOrAppendNextQuestion({
+            userId,
+            sessionId,
+            afterIndex: qIdx,
+            nextQuestion: adaptiveResult.nextQuestion,
+          });
+        }
+      }
+    }
+
+    const updatedSession = await interviewService.getResult(userId, sessionId);
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        turnEvaluation,
+        adaptation,
+        nextQuestion: updatedNextQuestion,
+        session: updatedSession,
+      },
     });
   } catch (error) {
     return sendError(res, error);
@@ -488,9 +643,11 @@ const performance = async (req, res) => {
 };
 
 module.exports = {
+  getContext,
   createSession,
   startSession,
   submitTurn,
+  submitAnswer,
   completeSession,
   finishSession: completeSession,
   getSession,

@@ -6,11 +6,19 @@ const InterviewAttempt =
   require("../../models/InterviewAttempt");
 const InterviewQuestionAttempt =
   require("../../models/InterviewQuestionAttempt");
+const InterviewSkillMastery =
+  require("../../models/InterviewSkillMastery");
+const {
+  computeInterviewQuestionHash,
+  normalizeQuestionForHash,
+} = require("./interviewQuestionUniqueness.service");
 
 const INTERVIEW_TYPES = Object.freeze({
   TECHNICAL: "technical",
   BEHAVIORAL: "behavioral",
   HR: "hr",
+  CODING: "coding",
+  ROLE_SPECIFIC: "role_specific",
   MIXED: "mixed",
 });
 
@@ -87,13 +95,42 @@ function normalizeQuestions(questions) {
       "general",
 
     difficulty:
-      question.difficulty ||
-      "medium",
+      ["easy", "medium", "hard"].includes(String(question.difficulty || "").toLowerCase())
+        ? String(question.difficulty).toLowerCase()
+        : "medium",
 
     expectedTopics:
       Array.isArray(question.expectedTopics)
         ? question.expectedTopics
         : [],
+
+    skillTags:
+      Array.isArray(question.skillTags)
+        ? question.skillTags
+        : Array.isArray(question.expectedTopics)
+        ? question.expectedTopics.slice(0, 3)
+        : [],
+
+    conceptTag:
+      String(
+        question.conceptTag ||
+          (Array.isArray(question.expectedTopics) && question.expectedTopics[0]) ||
+          question.category ||
+          ""
+      ).trim(),
+
+    learningObjective:
+      String(question.learningObjective || "").trim(),
+
+    questionHash:
+      question.questionHash ||
+      computeInterviewQuestionHash(question.question),
+
+    adaptiveReason:
+      String(question.adaptiveReason || "").trim(),
+
+    generationSource:
+      String(question.generationSource || "curated_fallback").trim(),
 
     timeLimitSeconds:
       question.timeLimitSeconds ?? null,
@@ -143,9 +180,11 @@ class InterviewService {
   constructor({
     model = InterviewAttempt,
     questionAttemptModel = InterviewQuestionAttempt,
+    skillMasteryModel = InterviewSkillMastery,
   } = {}) {
     this.model = model;
     this.questionAttemptModel = questionAttemptModel;
+    this.skillMasteryModel = skillMasteryModel;
   }
 
 
@@ -161,6 +200,12 @@ class InterviewService {
     targetRole = "",
     company = "",
     difficulty = "medium",
+    experienceLevel = "mid",
+    specialization = "",
+    useResume = false,
+    resumeContextUsed = false,
+    adaptiveEnabled = true,
+    generationSource = "curated_fallback",
     questions = [],
     jobId = "",
   }) {
@@ -179,7 +224,9 @@ class InterviewService {
         ...question,
 
         difficulty:
-          normalizedDifficulty,
+          ["easy", "medium", "hard"].includes(question.difficulty)
+            ? question.difficulty
+            : normalizedDifficulty,
       }));
 
     const sessionId =
@@ -206,6 +253,24 @@ class InterviewService {
         difficulty:
           normalizedDifficulty,
 
+        experienceLevel:
+          String(experienceLevel || "mid").trim(),
+
+        specialization:
+          String(specialization || "").trim(),
+
+        useResume:
+          Boolean(useResume),
+
+        resumeContextUsed:
+          Boolean(resumeContextUsed),
+
+        adaptiveEnabled:
+          adaptiveEnabled !== false,
+
+        generationSource:
+          String(generationSource || "curated_fallback").trim(),
+
         questions:
           normalizedQuestions,
 
@@ -227,7 +292,13 @@ class InterviewService {
             targetRole: String(targetRole || "").trim(),
             difficulty: q.difficulty || normalizedDifficulty,
             questionText: q.question,
+            normalizedText: normalizeQuestionForHash(q.question),
+            normalizedHash: q.questionHash || computeInterviewQuestionHash(q.question),
             category: q.category,
+            conceptTag: q.conceptTag || "",
+            learningObjective: q.learningObjective || "",
+            skillTags: q.skillTags || [],
+            generationSource: q.generationSource || generationSource,
             isReview: Boolean(q.isReview),
             answered: false,
             attemptedAt: new Date(),
@@ -241,6 +312,44 @@ class InterviewService {
     return this.sanitizeSession(
       session
     );
+  }
+
+  async getAttemptedQuestionSignatures(userId) {
+    if (!userId) return [];
+    try {
+      if (!isModelReady(this.model)) return [];
+      const fromAttempts = await this.model
+        .find({ userId })
+        .select("questions.questionId questions.question questions.questionHash questions.category questions.conceptTag questions.learningObjective")
+        .lean();
+      const sessionQs = (fromAttempts || []).flatMap((a) =>
+        (a.questions || []).map((q) => ({
+          questionId: q.questionId,
+          questionText: q.question,
+          normalizedText: normalizeQuestionForHash(q.question),
+          normalizedHash: q.questionHash || computeInterviewQuestionHash(q.question),
+          category: q.category,
+          conceptTag: q.conceptTag,
+          learningObjective: q.learningObjective,
+        }))
+      );
+      let qaDocs = [];
+      if (
+        this.questionAttemptModel &&
+        typeof this.questionAttemptModel.find === "function" &&
+        isModelReady(this.questionAttemptModel)
+      ) {
+        const res = await this.questionAttemptModel
+          .find({ userId })
+          .select?.("questionId questionText normalizedText normalizedHash category conceptTag learningObjective score")
+          ?.lean?.()
+          .catch(() => []);
+        if (Array.isArray(res)) qaDocs = res;
+      }
+      return [...qaDocs, ...sessionQs];
+    } catch (_) {
+      return [];
+    }
   }
 
   async getAttemptedQuestionIds(userId) {
@@ -587,6 +696,24 @@ class InterviewService {
         evaluation.problemSolvingScore ??
         null,
 
+      technicalCorrectnessScore:
+        evaluation.technicalCorrectnessScore ??
+        evaluation.technicalScore ??
+        null,
+
+      conceptualUnderstandingScore:
+        evaluation.conceptualUnderstandingScore ??
+        null,
+
+      communicationClarityScore:
+        evaluation.communicationClarityScore ??
+        evaluation.communicationScore ??
+        null,
+
+      explanationQualityScore:
+        evaluation.explanationQualityScore ??
+        null,
+
       overallScore:
         evaluation.overallScore ??
         null,
@@ -603,6 +730,47 @@ class InterviewService {
         Array.isArray(evaluation.weakAreas)
           ? evaluation.weakAreas
           : [],
+
+      strongestAreas:
+        Array.isArray(evaluation.strongestAreas)
+          ? evaluation.strongestAreas
+          : [],
+
+      weakestAreas:
+        Array.isArray(evaluation.weakestAreas)
+          ? evaluation.weakestAreas
+          : [],
+
+      repeatedMistakes:
+        Array.isArray(evaluation.repeatedMistakes)
+          ? evaluation.repeatedMistakes
+          : [],
+
+      missingConcepts:
+        Array.isArray(evaluation.missingConcepts)
+          ? evaluation.missingConcepts
+          : [],
+
+      improvedSampleAnswers:
+        Array.isArray(evaluation.improvedSampleAnswers)
+          ? evaluation.improvedSampleAnswers
+          : [],
+
+      categoryScores:
+        evaluation.categoryScores && typeof evaluation.categoryScores === "object"
+          ? evaluation.categoryScores
+          : {},
+
+      recommendedNextInterview:
+        evaluation.recommendedNextInterview || null,
+
+      evaluationMetadata:
+        evaluation.evaluationMetadata || {
+          evaluationSource: "deterministic_fallback",
+          isAiEstimate: false,
+          audioVoiceAnalyzed: false,
+          clarityBasis: "written_structure_and_completeness",
+        },
 
       recommendations:
         Array.isArray(
@@ -627,6 +795,10 @@ class InterviewService {
         },
     };
 
+    if (evaluation.recommendedNextInterview) {
+      session.recommendedNextInterview = evaluation.recommendedNextInterview;
+    }
+
     session.status =
       STATUSES.COMPLETED;
 
@@ -649,6 +821,13 @@ class InterviewService {
                 timeTakenSeconds: ans.timeTakenSeconds,
                 score: rev?.score ?? null,
                 feedback: rev?.improvementSuggestion || rev?.whatWasGood || "",
+                strengths: Array.isArray(rev?.strengths) ? rev.strengths : [],
+                weaknesses: Array.isArray(rev?.weaknesses) ? rev.weaknesses : [],
+                missingConcepts: Array.isArray(rev?.missingConcepts) ? rev.missingConcepts : [],
+                improvedAnswer: rev?.suggestedImprovedAnswer || rev?.idealAnswerOutline || "",
+                learningRecommendations: Array.isArray(rev?.learningRecommendations)
+                  ? rev.learningRecommendations
+                  : [],
               },
             }
           );
@@ -656,10 +835,216 @@ class InterviewService {
       } catch (_) {}
     }
 
+    await this.updateSkillMasteryFromReviews(
+      userId,
+      session,
+      evaluation.questionReviews || []
+    );
+
     return this.getResult(
       userId,
       sessionId
     );
+  }
+
+  async updateSkillMasteryFromReviews(userId, session, questionReviews = []) {
+    if (
+      !userId ||
+      !this.skillMasteryModel ||
+      typeof this.skillMasteryModel.findOneAndUpdate !== "function" ||
+      !isModelReady(this.skillMasteryModel)
+    ) {
+      return;
+    }
+
+    const reviewMap = new Map(
+      (questionReviews || []).map((r) => [String(r.questionId), r])
+    );
+
+    try {
+      for (const q of session.questions || []) {
+        const rev = reviewMap.get(String(q.questionId));
+        if (!rev || !Number.isFinite(Number(rev.score))) continue;
+
+        const score = Math.max(0, Math.min(100, Math.round(Number(rev.score))));
+        const skills = Array.from(
+          new Set(
+            [
+              q.conceptTag,
+              ...(Array.isArray(q.skillTags) ? q.skillTags : []),
+              ...(Array.isArray(q.expectedTopics) ? q.expectedTopics.slice(0, 2) : []),
+            ]
+              .map((s) => String(s || "").trim())
+              .filter(Boolean)
+          )
+        ).slice(0, 4);
+
+        for (const rawSkill of skills) {
+          const normalizedSkill = rawSkill.toLowerCase();
+          const existing = await this.skillMasteryModel
+            .findOne({ userId, normalizedSkill })
+            .lean()
+            .catch(() => null);
+
+          const prevHistory = Array.isArray(existing?.scoreHistory)
+            ? existing.scoreHistory
+            : [];
+          const nextHistory = [
+            ...prevHistory,
+            {
+              score,
+              sessionId: session.sessionId,
+              questionId: q.questionId,
+              difficulty: q.difficulty || "medium",
+              recordedAt: new Date(),
+            },
+          ].slice(-12);
+
+          const masteryScore = Math.round(
+            nextHistory.reduce((sum, entry) => sum + entry.score, 0) / nextHistory.length
+          );
+          const exposureCount = (existing?.exposureCount || 0) + 1;
+          const attemptCount = (existing?.attemptCount || 0) + 1;
+          const strongAttemptCount =
+            (existing?.strongAttemptCount || 0) + (score >= 78 ? 1 : 0);
+          const weakAttemptCount =
+            (existing?.weakAttemptCount || 0) + (score < 65 ? 1 : 0);
+
+          let status = "developing";
+          if (strongAttemptCount >= 2 && masteryScore >= 82) {
+            status = "mastered";
+          } else if (masteryScore >= 72) {
+            status = "proficient";
+          } else if (masteryScore < 60 || weakAttemptCount >= 2) {
+            status = "weak";
+          }
+
+          const mistakes = Array.from(
+            new Set([
+              ...(existing?.repeatedMistakes || []),
+              ...(score < 70 && Array.isArray(rev.missingConcepts)
+                ? rev.missingConcepts
+                : []),
+            ])
+          ).slice(-6);
+
+          await this.skillMasteryModel.findOneAndUpdate(
+            { userId, normalizedSkill },
+            {
+              $set: {
+                skill: rawSkill,
+                normalizedSkill,
+                category: q.category || session.type || "technical",
+                exposureCount,
+                attemptCount,
+                strongAttemptCount,
+                weakAttemptCount,
+                masteryScore,
+                lastScore: score,
+                status,
+                repeatedMistakes: mistakes,
+                scoreHistory: nextHistory,
+                recommendedAction:
+                  (rev.learningRecommendations && rev.learningRecommendations[0]) ||
+                  rev.improvementSuggestion ||
+                  "",
+                lastTestedAt: new Date(),
+              },
+            },
+            { upsert: true, new: true }
+          );
+        }
+      }
+    } catch (_) {
+      // Non-blocking mastery update fallback
+    }
+  }
+
+  async replaceOrAppendNextQuestion({
+    userId,
+    sessionId,
+    afterIndex,
+    nextQuestion,
+  }) {
+    assertUserId(userId);
+    if (!nextQuestion || !nextQuestion.question) return null;
+
+    const session = await this.model.findOne({ userId, sessionId });
+    if (
+      !session ||
+      session.status === STATUSES.COMPLETED ||
+      session.status === STATUSES.ABANDONED
+    ) {
+      return null;
+    }
+
+    const normalizedNext = normalizeQuestions([nextQuestion])[0];
+    const targetSlot = Number(afterIndex) + 1;
+
+    if (
+      Number.isFinite(targetSlot) &&
+      targetSlot >= 0 &&
+      targetSlot < session.questions.length
+    ) {
+      // Replace upcoming unanswered slot cleanly within session bounds
+      const alreadyAnsweredIds = new Set(
+        (session.answers || [])
+          .filter((a) => a.answered)
+          .map((a) => String(a.questionId))
+      );
+      const slotQuestion = session.questions[targetSlot];
+      if (!alreadyAnsweredIds.has(String(slotQuestion?.questionId))) {
+        session.questions[targetSlot] = normalizedNext;
+      }
+    } else if (session.questions.length < 10) {
+      session.questions.push(normalizedNext);
+      session.totalQuestions = session.questions.length;
+    } else {
+      return null;
+    }
+
+    await session.save();
+
+    if (
+      this.questionAttemptModel &&
+      typeof this.questionAttemptModel.findOneAndUpdate === "function" &&
+      isModelReady(this.questionAttemptModel)
+    ) {
+      try {
+        await this.questionAttemptModel.findOneAndUpdate(
+          {
+            userId,
+            interviewSessionId: sessionId,
+            questionId: normalizedNext.questionId,
+          },
+          {
+            $setOnInsert: {
+              userId,
+              interviewSessionId: sessionId,
+              questionId: normalizedNext.questionId,
+              interviewType: session.type,
+              targetRole: session.targetRole || "",
+              difficulty: normalizedNext.difficulty || session.difficulty,
+              questionText: normalizedNext.question,
+              normalizedText: normalizeQuestionForHash(normalizedNext.question),
+              normalizedHash:
+                normalizedNext.questionHash ||
+                computeInterviewQuestionHash(normalizedNext.question),
+              category: normalizedNext.category,
+              conceptTag: normalizedNext.conceptTag || "",
+              learningObjective: normalizedNext.learningObjective || "",
+              skillTags: normalizedNext.skillTags || [],
+              generationSource: normalizedNext.generationSource || "curated_fallback",
+              answered: false,
+              attemptedAt: new Date(),
+            },
+          },
+          { upsert: true }
+        );
+      } catch (_) {}
+    }
+
+    return normalizedNext;
   }
 
 
@@ -1071,6 +1456,24 @@ class InterviewService {
       difficulty:
         session.difficulty,
 
+      experienceLevel:
+        session.experienceLevel || "mid",
+
+      specialization:
+        session.specialization || "",
+
+      useResume:
+        Boolean(session.useResume),
+
+      resumeContextUsed:
+        Boolean(session.resumeContextUsed),
+
+      adaptiveEnabled:
+        session.adaptiveEnabled !== false,
+
+      generationSource:
+        session.generationSource || "curated_fallback",
+
       totalQuestions:
         session.totalQuestions,
 
@@ -1100,6 +1503,21 @@ class InterviewService {
 
             expectedTopics:
               question.expectedTopics,
+
+            skillTags:
+              question.skillTags || [],
+
+            conceptTag:
+              question.conceptTag || "",
+
+            learningObjective:
+              question.learningObjective || "",
+
+            adaptiveReason:
+              question.adaptiveReason || "",
+
+            generationSource:
+              question.generationSource || "curated_fallback",
 
             timeLimitSeconds:
               question.timeLimitSeconds,
@@ -1165,6 +1583,29 @@ class InterviewService {
       difficulty:
         session.difficulty,
 
+      experienceLevel:
+        session.experienceLevel || "mid",
+
+      specialization:
+        session.specialization || "",
+
+      useResume:
+        Boolean(session.useResume),
+
+      resumeContextUsed:
+        Boolean(session.resumeContextUsed),
+
+      adaptiveEnabled:
+        session.adaptiveEnabled !== false,
+
+      generationSource:
+        session.generationSource || "curated_fallback",
+
+      recommendedNextInterview:
+        session.recommendedNextInterview ||
+        session.evaluation?.recommendedNextInterview ||
+        null,
+
       recommendedDifficulty,
 
       nextBestAction,
@@ -1210,6 +1651,21 @@ class InterviewService {
 
             expectedTopics:
               question.expectedTopics,
+
+            skillTags:
+              question.skillTags || [],
+
+            conceptTag:
+              question.conceptTag || "",
+
+            learningObjective:
+              question.learningObjective || "",
+
+            adaptiveReason:
+              question.adaptiveReason || "",
+
+            generationSource:
+              question.generationSource || "curated_fallback",
 
             timeLimitSeconds:
               question.timeLimitSeconds,

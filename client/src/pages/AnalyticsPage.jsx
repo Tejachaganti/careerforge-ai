@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import api from "../services/api"
+import interviewService from "../services/interview.service"
 import {
   Card,
   DarkCard,
@@ -40,17 +41,21 @@ export function AnalyticsPage() {
   const [profile, setProfile] = useState({})
   const [resumeScore, setResumeScore] = useState(null)
   const [careerState, setCareerState] = useState(null)
+  const [interviewPerf, setInterviewPerf] = useState(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     async function fetchAllAnalytics() {
       try {
         setLoading(true)
-        const [jobsRes, profRes, resRes, carRes] = await Promise.allSettled([
+        const [jobsRes, profRes, resRes, carRes, intRes] = await Promise.allSettled([
           api.get("/jobs"),
           api.get("/profile"),
           api.get("/resumes/history"),
           api.get("/career-agent"),
+          typeof interviewService.getPerformance === "function"
+            ? interviewService.getPerformance()
+            : Promise.resolve(null),
         ])
 
         if (jobsRes.status === "fulfilled" && Array.isArray(jobsRes.value.data)) {
@@ -64,6 +69,9 @@ export function AnalyticsPage() {
         }
         if (carRes.status === "fulfilled" && carRes.value.data?.data) {
           setCareerState(carRes.value.data.data)
+        }
+        if (intRes.status === "fulfilled" && intRes.value) {
+          setInterviewPerf(intRes.value)
         }
       } catch (err) {
         console.error("Analytics fetch error:", err)
@@ -504,6 +512,62 @@ export function AnalyticsPage() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Mock Interview Studio Performance Summary (Grounded in Stored Interview Data) */}
+      <div className="rounded-2xl bg-white border border-slate-200/80 p-6 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+              Mock Interview Studio
+            </span>
+            <h3 className="text-base font-bold text-slate-900">
+              Interview Score Progression &amp; Skill Mastery
+            </h3>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={() => navigate("/interview-prep")}>
+            Open Mock Interview Studio
+          </Button>
+        </div>
+
+        {interviewPerf?.available ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                Average Score
+              </span>
+              <span className="text-2xl font-black text-indigo-600">
+                {interviewPerf.overall?.score != null ? `${interviewPerf.overall.score}%` : "—"}
+              </span>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                Completed Rounds
+              </span>
+              <span className="text-2xl font-black text-slate-900">{interviewPerf.sessions}</span>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                Mastered Skills
+              </span>
+              <span className="text-2xl font-black text-emerald-600">
+                {interviewPerf.skillTracking?.mastered?.length ?? 0}
+              </span>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                Trend
+              </span>
+              <span className="text-sm font-bold text-slate-900 capitalize block mt-1">
+                {interviewPerf.trend?.direction || "building baseline"}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500">
+            No completed mock interviews recorded yet. Complete a session in Mock Interview Studio to populate score trends and skill mastery here.
+          </p>
+        )}
       </div>
     </div>
   )

@@ -6,6 +6,8 @@ const INTERVIEW_TYPES = [
   "technical",
   "behavioral",
   "hr",
+  "coding",
+  "role_specific",
   "mixed",
 ];
 
@@ -50,6 +52,38 @@ const questionSchema = new mongoose.Schema(
     expectedTopics: {
       type: [String],
       default: [],
+    },
+
+    skillTags: {
+      type: [String],
+      default: [],
+    },
+
+    conceptTag: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    learningObjective: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    questionHash: {
+      type: String,
+      default: "",
+    },
+
+    adaptiveReason: {
+      type: String,
+      default: "",
+    },
+
+    generationSource: {
+      type: String,
+      default: "curated_fallback",
     },
 
     timeLimitSeconds: {
@@ -131,6 +165,34 @@ const evaluationSchema = new mongoose.Schema(
       max: 100,
     },
 
+    technicalCorrectnessScore: {
+      type: Number,
+      default: null,
+      min: 0,
+      max: 100,
+    },
+
+    conceptualUnderstandingScore: {
+      type: Number,
+      default: null,
+      min: 0,
+      max: 100,
+    },
+
+    communicationClarityScore: {
+      type: Number,
+      default: null,
+      min: 0,
+      max: 100,
+    },
+
+    explanationQualityScore: {
+      type: Number,
+      default: null,
+      min: 0,
+      max: 100,
+    },
+
     overallScore: {
       type: Number,
       default: null,
@@ -153,6 +215,26 @@ const evaluationSchema = new mongoose.Schema(
       default: [],
     },
 
+    repeatedMistakes: {
+      type: [String],
+      default: [],
+    },
+
+    missingConcepts: {
+      type: [String],
+      default: [],
+    },
+
+    improvedSampleAnswers: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: [],
+    },
+
+    categoryScores: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+
     recommendations: {
       type: [String],
       default: [],
@@ -161,6 +243,21 @@ const evaluationSchema = new mongoose.Schema(
     questionReviews: {
       type: Array,
       default: [],
+    },
+
+    recommendedNextInterview: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+
+    evaluationMetadata: {
+      type: mongoose.Schema.Types.Mixed,
+      default: () => ({
+        evaluationSource: "deterministic_fallback",
+        isAiEstimate: false,
+        audioVoiceAnalyzed: false,
+        clarityBasis: "written_structure_and_completeness",
+      }),
     },
 
     communicationMetrics: {
@@ -221,6 +318,43 @@ const interviewAttemptSchema = new mongoose.Schema(
       type: String,
       enum: DIFFICULTIES,
       default: "medium",
+    },
+
+    experienceLevel: {
+      type: String,
+      default: "mid",
+      trim: true,
+    },
+
+    specialization: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    useResume: {
+      type: Boolean,
+      default: false,
+    },
+
+    resumeContextUsed: {
+      type: Boolean,
+      default: false,
+    },
+
+    adaptiveEnabled: {
+      type: Boolean,
+      default: true,
+    },
+
+    generationSource: {
+      type: String,
+      default: "curated_fallback",
+    },
+
+    recommendedNextInterview: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
     },
 
     questions: {

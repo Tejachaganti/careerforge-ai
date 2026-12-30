@@ -39,9 +39,33 @@ const interviewQuestionAttemptSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    normalizedText: {
+      type: String,
+      default: "",
+    },
+    normalizedHash: {
+      type: String,
+      default: "",
+      index: true,
+    },
     category: {
       type: String,
       default: "",
+    },
+    conceptTag: {
+      type: String,
+      default: "",
+      trim: true,
+      index: true,
+    },
+    learningObjective: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    skillTags: {
+      type: [String],
+      default: [],
     },
     answered: {
       type: Boolean,
@@ -62,6 +86,30 @@ const interviewQuestionAttemptSchema = new mongoose.Schema(
     feedback: {
       type: String,
       default: "",
+    },
+    strengths: {
+      type: [String],
+      default: [],
+    },
+    weaknesses: {
+      type: [String],
+      default: [],
+    },
+    missingConcepts: {
+      type: [String],
+      default: [],
+    },
+    improvedAnswer: {
+      type: String,
+      default: "",
+    },
+    learningRecommendations: {
+      type: [String],
+      default: [],
+    },
+    generationSource: {
+      type: String,
+      default: "curated_fallback",
     },
     isReview: {
       type: Boolean,

@@ -2,11 +2,15 @@
 
 const InterviewAttempt =
   require("../../models/InterviewAttempt");
+const InterviewSkillMastery =
+  require("../../models/InterviewSkillMastery");
 
 const INTERVIEW_TYPES = [
   "technical",
   "behavioral",
   "hr",
+  "coding",
+  "role_specific",
   "mixed",
 ];
 
@@ -107,8 +111,10 @@ function calculateTrend(sessions) {
 class InterviewPerformanceService {
   constructor({
     model = InterviewAttempt,
+    skillMasteryModel = InterviewSkillMastery,
   } = {}) {
     this.model = model;
+    this.skillMasteryModel = skillMasteryModel;
   }
 
   async analyze(
@@ -192,6 +198,29 @@ class InterviewPerformanceService {
           available: false,
           direction: "unknown",
         },
+
+        criteriaBreakdown: {
+          technicalCorrectness: null,
+          relevance: null,
+          conceptualUnderstanding: null,
+          communicationClarity: null,
+          explanationQuality: null,
+          problemSolving: null,
+        },
+
+        progression: [],
+
+        skillTracking: {
+          mastered: [],
+          proficient: [],
+          developing: [],
+          weak: [],
+          totalTracked: 0,
+        },
+
+        repeatedMistakes: [],
+
+        previousRecommendations: [],
       };
     }
 
@@ -633,10 +662,109 @@ class InterviewPerformanceService {
       };
     }
 
+    let skillDocs = [];
+    try {
+      if (
+        this.skillMasteryModel &&
+        typeof this.skillMasteryModel.find === "function" &&
+        (!this.skillMasteryModel.db || this.skillMasteryModel.db.readyState === 1)
+      ) {
+        skillDocs = await this.skillMasteryModel
+          .find({ userId })
+          .sort({ masteryScore: -1, lastTestedAt: -1 })
+          .limit(50)
+          .lean()
+          .catch(() => []);
+      }
+    } catch (_) {}
+
+    const skillSummary = {
+      mastered: [],
+      proficient: [],
+      developing: [],
+      weak: [],
+      totalTracked: skillDocs.length,
+    };
+
+    for (const sk of skillDocs) {
+      const history = Array.isArray(sk.scoreHistory) ? sk.scoreHistory : [];
+      const firstScore = history[0]?.score ?? null;
+      const latestScore = history[history.length - 1]?.score ?? sk.lastScore;
+      const delta =
+        firstScore != null && latestScore != null && history.length > 1
+          ? latestScore - firstScore
+          : null;
+      const item = {
+        skill: sk.skill,
+        category: sk.category,
+        masteryScore: sk.masteryScore,
+        lastScore: sk.lastScore,
+        exposureCount: sk.exposureCount,
+        attemptCount: sk.attemptCount,
+        strongAttemptCount: sk.strongAttemptCount,
+        status: sk.status,
+        improvementDelta: delta,
+        recommendedAction: sk.recommendedAction,
+      };
+      if (skillSummary[sk.status]) {
+        skillSummary[sk.status].push(item);
+      } else {
+        skillSummary.developing.push(item);
+      }
+    }
+
+    const progression = [...sessions]
+      .reverse()
+      .map((s) => ({
+        sessionId: s.sessionId,
+        date: s.completedAt || s.createdAt,
+        type: s.type,
+        targetRole: s.targetRole,
+        difficulty: s.difficulty,
+        overallScore: s.evaluation?.overallScore ?? null,
+        technicalScore:
+          s.evaluation?.technicalCorrectnessScore ??
+          s.evaluation?.technicalScore ??
+          null,
+        communicationScore:
+          s.evaluation?.communicationClarityScore ??
+          s.evaluation?.communicationScore ??
+          null,
+      }));
+
+    const criteriaBreakdown = {
+      technicalCorrectness: average(
+        evaluations.map((e) => e.technicalCorrectnessScore ?? e.technicalScore)
+      ),
+      relevance: average(evaluations.map((e) => e.relevanceScore)),
+      conceptualUnderstanding: average(
+        evaluations.map((e) => e.conceptualUnderstandingScore)
+      ),
+      communicationClarity: average(
+        evaluations.map((e) => e.communicationClarityScore ?? e.communicationScore)
+      ),
+      explanationQuality: average(
+        evaluations.map((e) => e.explanationQualityScore)
+      ),
+      problemSolving: average(evaluations.map((e) => e.problemSolvingScore)),
+    };
+
+    const repeatedMistakes = Array.from(
+      new Set([
+        ...sessions.flatMap((s) => s.evaluation?.repeatedMistakes || []),
+        ...skillDocs.flatMap((s) => s.repeatedMistakes || []),
+      ])
+    ).slice(0, 8);
+
+    const recommendedNextInterview =
+      sessions[0]?.recommendedNextInterview ||
+      sessions[0]?.evaluation?.recommendedNextInterview ||
+      null;
+
     return {
       available: true,
 
-      version: "1.0",
+      version: "2.0",
 
       generatedAt:
         new Date().toISOString(),
@@ -658,7 +786,13 @@ class InterviewPerformanceService {
 
       dimensions,
 
+      criteriaBreakdown,
+
       byType,
+
+      progression,
+
+      skillTracking: skillSummary,
 
       strengths,
 
@@ -667,11 +801,17 @@ class InterviewPerformanceService {
         ...weakAreas,
       ].slice(0, 10),
 
+      repeatedMistakes,
+
       recommendations,
+
+      previousRecommendations: recommendations,
 
       trend,
 
       recommendedFocus,
+
+      recommendedNextInterview,
     };
   }
 }
