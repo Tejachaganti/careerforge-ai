@@ -25,9 +25,9 @@ const login = async (req, res) => {
     return res.status(200).json(result)
   } catch (error) {
     const status =
-      error.message === 'Invalid credentials'
-        ? 400
-        : 500
+      error.statusCode ||
+      error.status ||
+      (error.message === 'Invalid credentials' ? 401 : 500)
 
     return res.status(status).json({
       message: error.message,

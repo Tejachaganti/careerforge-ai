@@ -492,4 +492,52 @@ describe("Phase B: Google Authentication Integration & Auth Regressions", () => 
     await authController.googleAuth({ body: { credential: "abc" } }, unconfiguredRes);
     assert.equal(unconfiguredRes.statusCode, 503);
   });
+
+  it("rejects expired Google tokens cleanly without raw credential logging and preserves controller login statuses", async () => {
+    process.env.GOOGLE_CLIENT_ID = "expected-client-id.apps.googleusercontent.com";
+    process.env.JWT_SECRET = "phase-b-jwt-secret";
+    const sensitiveCredential = "eyJhbGciOiJSUzI1NiJ9.expiredPayload.signatureValue";
+
+    googleAuthService.getClient = () => ({
+      async verifyIdToken() {
+        throw new Error(`Token used too late: ${sensitiveCredential}`);
+      },
+    });
+
+    const capturedLogs = [];
+    const origError = console.error;
+    const origLog = console.log;
+    console.error = (...args) => capturedLogs.push(args.join(" "));
+    console.log = (...args) => capturedLogs.push(args.join(" "));
+
+    try {
+      const expiredRes = createMockRes();
+      await authController.googleAuth({ body: { credential: sensitiveCredential } }, expiredRes);
+      assert.equal(expiredRes.statusCode, 401);
+      assert.equal(expiredRes.body.message, "Invalid or expired Google credential");
+      assert.equal(capturedLogs.join("\n").includes(sensitiveCredential), false);
+    } finally {
+      console.error = origError;
+      console.log = origLog;
+    }
+
+    // authController.login status mapping regression for missing credentials & Google-only accounts
+    const missingRes = createMockRes();
+    await authController.login({ body: {} }, missingRes);
+    assert.equal(missingRes.statusCode, 400);
+
+    userRepository.findByEmail = async () => ({
+      _id: "g-only-1",
+      email: "gonly@example.com",
+      googleId: "sub-1",
+      authProvider: "google",
+    });
+    const googleOnlyRes = createMockRes();
+    await authController.login(
+      { body: { email: "gonly@example.com", password: "password123" } },
+      googleOnlyRes
+    );
+    assert.equal(googleOnlyRes.statusCode, 401);
+    assert.match(googleOnlyRes.body.message, /created using Google/i);
+  });
 });

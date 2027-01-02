@@ -163,10 +163,7 @@ function Login() {
 
  <button
   type="button"
-  onClick={() => {
-    console.log("Clicked")
-    navigate("/forgot-password")
-  }}
+  onClick={() => navigate("/forgot-password")}
   className="text-sm text-blue-400 hover:text-blue-300"
 >
   Forgot Password?
