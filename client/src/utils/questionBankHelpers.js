@@ -1,10 +1,87 @@
+export const QUESTION_BANK_BATCH_SIZE = 4;
+export const QUESTION_BANK_MAX_TOKENS = 1200;
+
+export function buildQuestionBankPrompt({
+  category = "Software Engineer",
+  topic = "Core Concepts",
+  company = "All",
+  difficulty = "Intermediate",
+  count = QUESTION_BANK_BATCH_SIZE,
+  excludeQuestions = [],
+} = {}) {
+  const cleanCategory = String(category || "Software Engineer").trim();
+  const cleanTopic = String(topic || "Core Concepts").trim();
+  const cleanCompany = String(company || "All").trim() || "All";
+  const cleanDifficulty = String(difficulty || "Intermediate").trim() || "Intermediate";
+  const safeCount = Math.min(Math.max(Number(count) || QUESTION_BANK_BATCH_SIZE, 1), 8);
+
+  const gdLine =
+    cleanTopic === "Group Discussion"
+      ? "Use Group Discussion topics covering current technology, workplace, or opinion debates."
+      : "";
+
+  const companyLine =
+    cleanCompany !== "All"
+      ? `Tailor to ${cleanCompany} interview style.`
+      : "Use practical industry-standard interview questions.";
+
+  const cleanExclusions = (Array.isArray(excludeQuestions) ? excludeQuestions : [])
+    .map((q) => String(q || "").trim())
+    .filter(Boolean)
+    .slice(-8);
+
+  const exclusionBlock =
+    cleanExclusions.length > 0
+      ? `\nDo NOT repeat these questions:\n- ${cleanExclusions.join("\n- ")}`
+      : "";
+
+  return `Generate ${safeCount} ${cleanDifficulty} interview Q&A items for ${cleanCategory} - "${cleanTopic}".
+${companyLine} ${gdLine}${exclusionBlock}
+Return ONLY a raw JSON array (no markdown fences, no commentary) of ${safeCount} objects:
+[{"question":"","difficulty":"${cleanDifficulty}","answer":"","explanation":"","example":"","tip":""}]
+Keep each item crisp and high-value:
+- question: 1 direct sentence
+- answer: 45-70 words
+- explanation: 25-40 words
+- example: 20-35 words
+- tip: 15-25 words`;
+}
+
+export function mergeUniqueQuestions(existingQuestions = [], incomingQuestions = []) {
+  const base = Array.isArray(existingQuestions) ? existingQuestions : [];
+  const next = Array.isArray(incomingQuestions) ? incomingQuestions : [];
+  const seen = new Set(
+    base.map((item) => String(item?.question || "").trim().toLowerCase()).filter(Boolean)
+  );
+  const merged = [...base];
+
+  for (const item of next) {
+    const key = String(item?.question || "").trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+  }
+
+  return merged;
+}
+
 /**
  * Strips markdown code fences and reasoning tags, then extracts and validates
  * the Question Bank JSON array returned by /api/ai/ask.
  */
 export function parseTopicQuestionsReply(rawReply) {
+  const makeInvalidFormatError = (message) => {
+    const err = new Error(message);
+    err.isInvalidAiFormat = true;
+    return err;
+  };
+
   if (Array.isArray(rawReply)) {
-    return normalizeQuestionItems(rawReply);
+    const normalized = normalizeQuestionItems(rawReply);
+    if (normalized.length === 0) {
+      throw makeInvalidFormatError("AI response contained no valid question items.");
+    }
+    return normalized;
   }
 
   const text = String(rawReply || "")
@@ -15,7 +92,7 @@ export function parseTopicQuestionsReply(rawReply) {
     .trim();
 
   if (!text) {
-    throw new Error("AI returned an empty response.");
+    throw makeInvalidFormatError("AI returned an empty response.");
   }
 
   let parsed;
@@ -25,14 +102,22 @@ export function parseTopicQuestionsReply(rawReply) {
     const arrStart = text.indexOf("[");
     const arrEnd = text.lastIndexOf("]");
     if (arrStart >= 0 && arrEnd > arrStart) {
-      parsed = JSON.parse(text.slice(arrStart, arrEnd + 1));
+      try {
+        parsed = JSON.parse(text.slice(arrStart, arrEnd + 1));
+      } catch {
+        throw makeInvalidFormatError("AI response did not contain valid JSON questions.");
+      }
     } else {
       const objStart = text.indexOf("{");
       const objEnd = text.lastIndexOf("}");
       if (objStart >= 0 && objEnd > objStart) {
-        parsed = JSON.parse(text.slice(objStart, objEnd + 1));
+        try {
+          parsed = JSON.parse(text.slice(objStart, objEnd + 1));
+        } catch {
+          throw makeInvalidFormatError("AI response did not contain valid JSON questions.");
+        }
       } else {
-        throw new Error("AI response did not contain valid JSON questions.");
+        throw makeInvalidFormatError("AI response did not contain valid JSON questions.");
       }
     }
   }
@@ -45,11 +130,12 @@ export function parseTopicQuestionsReply(rawReply) {
     ? parsed.data
     : null;
 
-  if (!items || items.length === 0) {
-    throw new Error("AI response contained no question items.");
+  const normalized = items ? normalizeQuestionItems(items) : [];
+  if (normalized.length === 0) {
+    throw makeInvalidFormatError("AI response contained no question items.");
   }
 
-  return normalizeQuestionItems(items);
+  return normalized;
 }
 
 function normalizeQuestionItems(items) {

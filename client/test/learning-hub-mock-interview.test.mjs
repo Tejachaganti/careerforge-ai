@@ -13,11 +13,16 @@ import {
 } from "../src/services/interviewStrategy.js";
 import questionBankData from "../src/data/questionBankData.js";
 import {
+  QUESTION_BANK_BATCH_SIZE,
+  QUESTION_BANK_MAX_TOKENS,
   buildCuratedTopicFallback,
+  buildQuestionBankPrompt,
   filterQuestionBankCategories,
   filterTopicQuestionsByDifficulty,
+  mergeUniqueQuestions,
   parseTopicQuestionsReply,
 } from "../src/utils/questionBankHelpers.js";
+import { classifyApiFailure } from "../src/services/api.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientRoot = path.resolve(__dirname, "..");
@@ -153,4 +158,65 @@ test("Question Bank helpers parse fenced/wrapped AI JSON, filter categories/topi
   assert.ok(fallback.length >= 4);
   assert.ok(fallback[0].question.includes("REST APIs"));
   assert.equal(fallback[0].difficulty, "Advanced");
+});
+
+test("Question Bank prompt batching, failure classification, duplicate-safe merging, and retry wiring work cleanly", () => {
+  assert.equal(QUESTION_BANK_BATCH_SIZE, 4);
+  assert.equal(QUESTION_BANK_MAX_TOKENS, 1200);
+
+  const prompt = buildQuestionBankPrompt({
+    category: "Full Stack Developer",
+    topic: "React",
+    company: "Amazon",
+    difficulty: "Intermediate",
+    excludeQuestions: ["What is React reconciliation?"],
+  });
+  assert.match(prompt, /Generate 4 Intermediate interview Q&A items/);
+  assert.match(prompt, /Tailor to Amazon interview style/);
+  assert.match(prompt, /Do NOT repeat these questions:/);
+  assert.match(prompt, /What is React reconciliation\?/);
+  assert.ok(prompt.length < 700);
+
+  const merged = mergeUniqueQuestions(
+    [{ question: "What is React Fiber?" }, { question: "What are React Hooks?" }],
+    [{ question: "what is react fiber?" }, { question: "How does useEffect cleanup work?" }]
+  );
+  assert.equal(merged.length, 3);
+  assert.equal(merged[2].question, "How does useEffect cleanup work?");
+
+  // Distinct classification between browser timeout, OpenRouter timeout, 429, 5xx, and invalid AI response
+  assert.equal(classifyApiFailure({ code: "ECONNABORTED" }).kind, "frontend_timeout");
+  assert.equal(
+    classifyApiFailure({ response: { status: 408, data: { code: "AI_TIMEOUT", message: "Timed out" } } }).kind,
+    "provider_timeout"
+  );
+  assert.equal(
+    classifyApiFailure({
+      response: { status: 429, data: { code: "AI_RATE_LIMITED", message: "Slow down", retryAfterSeconds: 5 } },
+    }).kind,
+    "provider_rate_limit"
+  );
+  assert.equal(
+    classifyApiFailure({ response: { status: 503, data: { code: "AI_PROVIDER_UNAVAILABLE", message: "Busy" } } }).kind,
+    "provider_error"
+  );
+  assert.equal(classifyApiFailure({ code: "ERR_CANCELED" }).kind, "cancelled");
+
+  assert.throws(
+    () => parseTopicQuestionsReply("Invalid non-json text"),
+    (err) => err?.isInvalidAiFormat === true
+  );
+
+  // Verify LearningHubPage keeps server timeout < Axios timeout, uses AbortController deduplication, retry & fallback
+  const learningHubSource = fs.readFileSync(
+    path.join(clientRoot, "src", "pages", "LearningHubPage.jsx"),
+    "utf8"
+  );
+  assert.match(learningHubSource, /timeoutMs:\s*32000/);
+  assert.match(learningHubSource, /timeout:\s*45000/);
+  assert.match(learningHubSource, /new AbortController\(\)/);
+  assert.match(learningHubSource, /activeQuestionRequestRef/);
+  assert.match(learningHubSource, /Retry AI Generation/);
+  assert.match(learningHubSource, /buildCuratedTopicFallback/);
+  assert.match(learningHubSource, /Load \$\{QUESTION_BANK_BATCH_SIZE\} More/);
 });

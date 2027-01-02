@@ -210,8 +210,18 @@ Comparing `LearningHubPage.jsx` against pre-integration commit `92beff96a5a4e78f
 - **Frontend Production Build (`client`: `npm run build`)**: **PASS — built in `832 ms` (`1056` modules transformed)**.
 - **Live Browser Verification**: Not run in Chrome (`DevToolsActivePort` unavailable); `/mock-interview`, `/learning-hub`, and Question Bank interactive UI behavior verified via unit tests, code inspection, and production Vite bundle build.
 
-### Deployment Requirement
-**YES — A new production deployment (commit + push to `main`) IS required** for Vercel (`https://careerforge-ai-one.vercel.app/learning-hub`) and Render (`https://careerforge-ai-kb00.onrender.com`) to receive these Question Bank fixes. Changes remain local and uncommitted awaiting approval.
+### Production Fix Release & Verification
+- **Commit Hash:** `cfbddfeb5e6cfa01f0f004f8b2e132cb60c1bd98` (`cfbddfe`) on `main` (`fix: restore Learning Hub question bank generation`)
+- **Push:** `git push origin main` (`d306d96..cfbddfe`) verified remote `refs/heads/main` at `cfbddfeb5e6cfa01f0f004f8b2e132cb60c1bd98`
+- **Vercel Frontend (`https://careerforge-ai-one.vercel.app/learning-hub`):** **DEPLOYED (`success`)**
+  - GitHub deployment ID `9024105346` (`Production`, URL `https://careerforge-ri2mcp30z-teja-s-projects10.vercel.app`) reported `Deployment has completed`.
+  - `GET https://careerforge-ai-one.vercel.app/learning-hub` → `200`; deployed bundle `/assets/index-Bl_p8akw.js` confirmed to include `"Retry AI Generation"`, `"Offline Curated Study Mode"`, `"Filter loaded questions by difficulty"`, and `careerforge-ai-kb00.onrender.com`.
+- **Render Backend (`https://careerforge-ai-kb00.onrender.com`):** **LIVE & HEALTHY**
+  - `GET /api/health` → `200 {"status":"ok"}`
+  - `POST /api/ai/ask` (unauthenticated with `Origin: https://careerforge-ai-one.vercel.app`) → `401 {"message":"Authentication required"}` with `Access-Control-Allow-Origin: https://careerforge-ai-one.vercel.app`
+  - `GET /api/interview/context` → `401 {"message":"Authentication required"}`
+- **Remaining Limitations (Unverified in Live Authenticated Browser Session):**
+  - Authenticated live `POST /api/ai/ask` OpenRouter execution and signed-in interactive Question Bank click-through (`Retry`, curated offline fallback, PDF download) in Chrome were not executed against production (`DevToolsActivePort` unavailable and no production test accounts created); behavior is verified via automated unit tests (`9/9` client, `46/46` backend), Vite build (`1056` modules), and unauthenticated production route/bundle verification.
 
 
 

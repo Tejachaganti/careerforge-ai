@@ -1,14 +1,18 @@
 import jsPDF from "jspdf"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { FiAlertCircle, FiArrowRight, FiMic, FiRotateCcw } from "react-icons/fi"
+import { FiAlertCircle, FiArrowRight, FiMic, FiPlus, FiRotateCcw } from "react-icons/fi"
 import { useToast } from "../context/ToastContext"
-import api from "../services/api"
+import api, { classifyApiFailure } from "../services/api"
 import questionBankData from "../data/questionBankData"
 import {
+  QUESTION_BANK_BATCH_SIZE,
+  QUESTION_BANK_MAX_TOKENS,
   buildCuratedTopicFallback,
+  buildQuestionBankPrompt,
   filterQuestionBankCategories,
   filterTopicQuestionsByDifficulty,
+  mergeUniqueQuestions,
   parseTopicQuestionsReply,
 } from "../utils/questionBankHelpers"
 
@@ -34,11 +38,33 @@ function LearningHubPage() {
   const [loadingQuestions, setLoadingQuestions] =
     useState(false)
 
+  const [loadingMore, setLoadingMore] =
+    useState(false)
+
   const [questionError, setQuestionError] =
     useState(null)
 
   const [generationMode, setGenerationMode] =
     useState("ai")
+
+  const activeQuestionRequestRef = useRef({
+    id: 0,
+    controller: null,
+  })
+
+  const abortActiveQuestionRequest = () => {
+    activeQuestionRequestRef.current.id += 1
+    if (activeQuestionRequestRef.current.controller) {
+      activeQuestionRequestRef.current.controller.abort()
+      activeQuestionRequestRef.current.controller = null
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      abortActiveQuestionRequest()
+    }
+  }, [])
 
   const [company, setCompany] =
     useState("All")
@@ -114,73 +140,99 @@ function LearningHubPage() {
       category,
       topic,
       selectedCompany = company,
-      selectedDifficulty = difficulty
+      selectedDifficulty = difficulty,
+      { append = false } = {}
     ) => {
+      if (append && (loadingQuestions || loadingMore)) {
+        return
+      }
+
+      abortActiveQuestionRequest()
+      const requestId = ++activeQuestionRequestRef.current.id
+      const controller = new AbortController()
+      activeQuestionRequestRef.current.controller = controller
+
+      const existingForPrompt = append ? topicQuestions : []
+
       try {
-        setLoadingQuestions(true)
+        if (append) {
+          setLoadingMore(true)
+        } else {
+          setLoadingQuestions(true)
+          setTopicQuestions([])
+          setDifficultyFilter("All")
+        }
         setQuestionError(null)
-        setTopicQuestions([])
-        setDifficultyFilter("All")
 
-        const prompt = `
-Generate 8 interview questions for:
-
-Category: ${category}
-Topic: ${topic}
-
-${topic === "Group Discussion"
-? `
-Special Instructions:
-
-Generate Group Discussion (GD) topics instead of interview questions.
-Topics should cover Debate, Opinion-based, Current affairs, Technology, and Workplace discussion.
-`
-: ""}
-
-Difficulty: ${selectedDifficulty}
-Company: ${selectedCompany}
-Target Audience: Students, Freshers, Mid-Level Candidates, and Experienced Professionals
-
-Rules:
-${selectedCompany !== "All"
-? `- Tailor questions commonly asked by ${selectedCompany} and match ${selectedCompany}'s interview style.`
-: "- Generate industry-standard interview questions."}
-- Return ONLY a valid JSON array with NO markdown code fences and NO prose outside JSON.
-- Keep answers detailed, natural, and practical:
-  - Question: 1 concise sentence
-  - Answer: 80-120 words
-  - Explanation: 40-60 words
-  - Real Example: 35-60 words
-  - Interview Tip: 20-35 words
-
-Return this exact JSON format:
-[
-  {
-    "question": "",
-    "difficulty": "${selectedDifficulty}",
-    "answer": "",
-    "explanation": "",
-    "example": "",
-    "tip": ""
-  }
-]
-`
+        const prompt = buildQuestionBankPrompt({
+          category,
+          topic,
+          company: selectedCompany,
+          difficulty: selectedDifficulty,
+          count: QUESTION_BANK_BATCH_SIZE,
+          excludeQuestions: existingForPrompt.map((q) => q.question),
+        })
 
         const response = await api.post(
           "/ai/ask",
-          { prompt },
-          { timeout: 90000 }
+          {
+            prompt,
+            purpose: "question_bank",
+            maxTokens: QUESTION_BANK_MAX_TOKENS,
+            timeoutMs: 32000,
+            saveHistory: false,
+          },
+          {
+            timeout: 45000,
+            signal: controller.signal,
+          }
         )
 
+        if (requestId !== activeQuestionRequestRef.current.id) {
+          return
+        }
+
         const parsed = parseTopicQuestionsReply(response.data?.reply)
-        setTopicQuestions(parsed)
+        if (append) {
+          setTopicQuestions((prev) => mergeUniqueQuestions(prev, parsed))
+        } else {
+          setTopicQuestions(parsed)
+        }
         setGenerationMode("ai")
       } catch (error) {
-        const message =
-          error?.response?.data?.message ||
-          error?.message ||
-          "AI question generation unavailable."
-        console.warn("Question Bank AI generation fallback:", message)
+        if (
+          requestId !== activeQuestionRequestRef.current.id ||
+          error?.code === "ERR_CANCELED" ||
+          error?.name === "CanceledError" ||
+          error?.name === "AbortError"
+        ) {
+          return
+        }
+
+        const failure = error?.isInvalidAiFormat
+          ? {
+              kind: "invalid_response",
+              label: "Invalid AI Format",
+              message: error.message || "AI response did not contain valid JSON questions.",
+              retryable: true,
+            }
+          : classifyApiFailure(error)
+
+        console.warn("Question Bank AI generation failure:", {
+          kind: failure.kind,
+          label: failure.label,
+          message: failure.message,
+          requestId: failure.requestId || null,
+        })
+
+        if (append && existingForPrompt.length > 0) {
+          setQuestionError(
+            `${failure.label}: ${failure.message} Existing questions remain available below.`
+          )
+          showToast?.(`Could not load more AI questions (${failure.label}).`, "error")
+          return
+        }
+
         const fallbackQuestions = buildCuratedTopicFallback({
           category,
           topic,
@@ -190,11 +242,15 @@ Return this exact JSON format:
         setTopicQuestions(fallbackQuestions)
         setGenerationMode("fallback")
         setQuestionError(
-          `${message} Showing curated offline study questions for ${topic}.`
+          `${failure.label}: ${failure.message} Showing curated offline study questions for ${topic}.`
         )
         showToast?.("Using curated offline study questions while AI is unavailable.", "info")
       } finally {
-        setLoadingQuestions(false)
+        if (requestId === activeQuestionRequestRef.current.id) {
+          activeQuestionRequestRef.current.controller = null
+          setLoadingQuestions(false)
+          setLoadingMore(false)
+        }
       }
     }
   return (
@@ -545,7 +601,7 @@ Return this exact JSON format:
     {selectedCategory.topics.map(
       (topic, index) => (
 
-     <div
+    <div
   key={index}
   onClick={() => {
 
@@ -555,7 +611,8 @@ Return this exact JSON format:
     generateTopicQuestions(
   selectedCategory.category,
   topic,
-  company
+  company,
+  difficulty
 )
 
   }}
@@ -584,7 +641,9 @@ Return this exact JSON format:
 
   <button
     onClick={() => {
-
+      abortActiveQuestionRequest()
+      setLoadingQuestions(false)
+      setLoadingMore(false)
       setSelectedTopic(null)
 
       setTopicQuestions([])
@@ -632,7 +691,7 @@ Return this exact JSON format:
 
     <button
       type="button"
-      disabled={loadingQuestions}
+      disabled={loadingQuestions || loadingMore}
       onClick={() =>
         generateTopicQuestions(
           selectedCategory?.category || "Software Engineer",
@@ -645,6 +704,25 @@ Return this exact JSON format:
     >
       <FiRotateCcw /> Refresh AI
     </button>
+
+    {generationMode === "ai" && topicQuestions.length > 0 && (
+      <button
+        type="button"
+        disabled={loadingQuestions || loadingMore}
+        onClick={() =>
+          generateTopicQuestions(
+            selectedCategory?.category || "Software Engineer",
+            selectedTopic,
+            company,
+            difficulty,
+            { append: true }
+          )
+        }
+        className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+      >
+        <FiPlus /> {loadingMore ? "Loading..." : `Load ${QUESTION_BANK_BATCH_SIZE} More`}
+      </button>
+    )}
 
     <button
       onClick={exportPdf}
@@ -665,7 +743,7 @@ Return this exact JSON format:
       </div>
       <button
         type="button"
-        disabled={loadingQuestions}
+        disabled={loadingQuestions || loadingMore}
         onClick={() =>
           generateTopicQuestions(
             selectedCategory?.category || "Software Engineer",
@@ -674,7 +752,7 @@ Return this exact JSON format:
             difficulty
           )
         }
-        className="shrink-0 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+        className="shrink-0 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
       >
         Retry AI Generation
       </button>
