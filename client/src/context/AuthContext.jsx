@@ -34,6 +34,15 @@ export function AuthProvider({ children }) {
     return data
   }, [])
 
+  const loginWithGoogle = useCallback(async (credential) => {
+    const { data } = await api.post("/auth/google", { credential })
+    localStorage.setItem("careerforge_token", data.token)
+    localStorage.setItem("careerforge_user", JSON.stringify(data.user))
+    setToken(data.token)
+    setUser(data.user)
+    return data
+  }, [])
+
   const signup = useCallback(async (payload) => {
     const { data } = await api.post("/auth/signup", payload)
     return data
@@ -48,8 +57,8 @@ export function AuthProvider({ children }) {
   }, [navigate])
 
   const value = useMemo(
-    () => ({ isAuthenticated: Boolean(token), login, logout, signup, token, user }),
-    [login, logout, signup, token, user],
+    () => ({ isAuthenticated: Boolean(token), login, loginWithGoogle, logout, signup, token, user }),
+    [login, loginWithGoogle, logout, signup, token, user],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

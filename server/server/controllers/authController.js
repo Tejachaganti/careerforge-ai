@@ -1,4 +1,5 @@
 const authService = require('../services/auth.service')
+const googleAuthService = require('../services/googleAuth.service')
 
 const signup = async (req, res) => {
   try {
@@ -85,10 +86,48 @@ const resetPassword = async (req, res) => {
     });
   }
 };
+const getGoogleConfig = (req, res) => {
+  const config = googleAuthService.getConfig()
+  return res.status(200).json({
+    success: true,
+    data: config,
+  })
+}
+
+const googleAuth = async (req, res) => {
+  try {
+    const { credential } = req.body || {}
+    if (!credential || typeof credential !== 'string' || !credential.trim()) {
+      return res.status(400).json({
+        message: 'Google credential token is required',
+      })
+    }
+
+    if (!googleAuthService.isConfigured()) {
+      return res.status(503).json({
+        message:
+          'Google sign-in is not configured for this environment. Please configure GOOGLE_CLIENT_ID or use email and password.',
+      })
+    }
+
+    const payload = await googleAuthService.verifyIdToken(credential)
+    const result = await authService.loginOrCreateGoogleUser(payload)
+
+    return res.status(200).json(result)
+  } catch (error) {
+    const status = error.statusCode || error.status || 401
+    return res.status(status).json({
+      message: error.message || 'Google authentication failed',
+    })
+  }
+}
+
 module.exports = {
   signup,
   login,
   changePassword,
    forgotPassword,
     resetPassword,
+  getGoogleConfig,
+  googleAuth,
 }

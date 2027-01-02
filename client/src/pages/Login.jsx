@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 
+import GoogleAuthButton from "../components/auth/GoogleAuthButton"
 import { useAuth } from "../context/AuthContext"
 import { useToast } from "../context/ToastContext"
 import { getApiError } from "../services/api"
@@ -182,6 +183,16 @@ function Login() {
           >
             {isSubmitting ? "Logging in..." : "Login"}
           </button>
+
+          <div className="my-5 flex items-center gap-3">
+            <span className="h-px flex-1 bg-white/15" />
+            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
+              or continue with
+            </span>
+            <span className="h-px flex-1 bg-white/15" />
+          </div>
+
+          <GoogleAuthButton />
 
           <p className="mt-5 text-center text-sm text-slate-300">
             No account yet?{" "}

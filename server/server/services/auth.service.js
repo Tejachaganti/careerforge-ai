@@ -28,6 +28,8 @@ class AuthService {
       _id: user._id,
       name: user.name,
       email: user.email,
+      ...(user.avatar && { avatar: user.avatar }),
+      ...(user.authProvider && { authProvider: user.authProvider }),
     };
   }
 
@@ -110,6 +112,13 @@ class AuthService {
       );
     }
 
+    if (!user.password) {
+      throw new ApiError(
+        401,
+        "This account was created using Google. Please continue with Google."
+      );
+    }
+
     const isMatch =
       await this.comparePassword(
         password,
@@ -129,6 +138,117 @@ class AuthService {
       user: this.sanitizeUser(user),
     };
   }
+
+  async loginOrCreateGoogleUser(payload) {
+    if (!payload || !payload.sub || !payload.email) {
+      throw new ApiError(400, "Invalid Google user identity");
+    }
+
+    if (payload.email_verified !== true) {
+      throw new ApiError(400, "Google email is not verified");
+    }
+
+    const normalizedEmail = payload.email.toLowerCase().trim();
+    const googleId = String(payload.sub).trim();
+    if (!googleId) {
+      throw new ApiError(400, "Invalid Google user identity");
+    }
+
+    // 1. Existing Google-linked account lookup by verified Google subject ID
+    let user = await userRepository.findByGoogleId(googleId);
+    if (user) {
+      if (!user.avatar && payload.picture) {
+        user.avatar = payload.picture;
+        await userRepository.save(user);
+      }
+      return {
+        message: "Login successful",
+        token: this.createToken(user._id),
+        user: this.sanitizeUser(user),
+      };
+    }
+
+    // 2. Existing account lookup by verified normalized email
+    user = await userRepository.findByEmail(normalizedEmail);
+    if (user) {
+      // Prevent linking if account is already bound to a different Google subject
+      if (user.googleId && user.googleId !== googleId) {
+        throw new ApiError(
+          409,
+          "This email is already associated with a different Google account"
+        );
+      }
+
+      // Safely link verified Google identity while preserving local password/authProvider
+      user.googleId = googleId;
+      user.isEmailVerified = true;
+      if (!user.avatar && payload.picture) {
+        user.avatar = payload.picture;
+      }
+
+      try {
+        await userRepository.save(user);
+      } catch (err) {
+        if (err && err.code === 11000) {
+          throw new ApiError(
+            409,
+            "Google identity collision detected. Please try signing in again."
+          );
+        }
+        throw err;
+      }
+
+      return {
+        message: "Login successful",
+        token: this.createToken(user._id),
+        user: this.sanitizeUser(user),
+      };
+    }
+
+    // 3. Register brand-new Google account without creating duplicates
+    try {
+      const newUser = await userRepository.create({
+        name:
+          (payload.name && payload.name.trim()) ||
+          normalizedEmail.split("@")[0],
+        email: normalizedEmail,
+        googleId,
+        avatar: payload.picture || undefined,
+        authProvider: "google",
+        isEmailVerified: true,
+      });
+
+      return {
+        message: "Login successful",
+        token: this.createToken(newUser._id),
+        user: this.sanitizeUser(newUser),
+      };
+    } catch (err) {
+      if (err && err.code === 11000) {
+        const raceByGoogle = await userRepository.findByGoogleId(googleId);
+        if (raceByGoogle) {
+          return {
+            message: "Login successful",
+            token: this.createToken(raceByGoogle._id),
+            user: this.sanitizeUser(raceByGoogle),
+          };
+        }
+        const raceByEmail = await userRepository.findByEmail(normalizedEmail);
+        if (raceByEmail && raceByEmail.googleId && raceByEmail.googleId !== googleId) {
+          throw new ApiError(
+            409,
+            "This email is already associated with a different Google account"
+          );
+        }
+        throw new ApiError(
+          409,
+          "Account creation conflict. Please try signing in again."
+        );
+      }
+      throw err;
+    }
+  }
+
     async changePassword(userId, { currentPassword, newPassword }) {
     if (!currentPassword || !newPassword) {
       throw new ApiError(
@@ -148,6 +268,13 @@ class AuthService {
 
     if (!user) {
       throw new ApiError(404, "User not found");
+    }
+
+    if (!user.password) {
+      throw new ApiError(
+        400,
+        "Password login is not enabled for this Google account"
+      );
     }
 
     const isMatch = await this.comparePassword(
@@ -206,8 +333,13 @@ class AuthService {
 
     await userRepository.save(user);
 
+    const primaryClientUrl = (process.env.CLIENT_URL || "")
+      .split(",")[0]
+      .trim()
+      .replace(/\/+$/, "");
+
     const resetLink =
-      `${process.env.CLIENT_URL}/reset-password/${resetToken}`;
+      `${primaryClientUrl}/reset-password/${resetToken}`;
 
     const html = resetPasswordTemplate({
       name: user.name,
