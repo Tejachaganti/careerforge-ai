@@ -20,6 +20,7 @@ import SettingsPage from "./pages/SettingsPage";
 import CareerRoadmapPage from "./pages/CareerRoadmapPage";
 import CoverLetterPage from "./pages/CoverLetterPage";
 import SkillGapAnalyzerPage from "./pages/SkillGapAnalyzerPage";
+import NotesTasksPage from "./pages/NotesTasksPage";
 
 function App() {
   return (
@@ -99,6 +100,11 @@ function App() {
           <Route
             path="/skill-gap"
             element={<SkillGapAnalyzerPage />}
+          />
+
+          <Route
+            path="/notes"
+            element={<NotesTasksPage />}
           />
         </Route>
       </Route>

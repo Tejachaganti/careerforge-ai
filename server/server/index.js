@@ -24,6 +24,7 @@ const skillRoutes = require('./routes/skillRoutes')
 const jobSearchRoutes = require('./routes/jobSearchRoutes')
 const profileRoutes = require('./routes/profileRoutes')
 const resumeRoutes = require('./routes/resumeRoutes')
+const careerNotesTasksRoutes = require('./routes/careerNotesTasksRoutes')
 
 const app = express()
 
@@ -56,6 +57,7 @@ app.use('/api/skills', uploadLimiter, skillRoutes)
 app.use('/api/profile', profileRoutes)
 app.use('/api/resume', uploadLimiter, resumeRoutes)
 app.use('/api/job-search', jobSearchRoutes)
+app.use('/api/notes-tasks', careerNotesTasksRoutes)
 
 app.use((req, res) => {
   res.status(404).json({ message: 'Route not found' })

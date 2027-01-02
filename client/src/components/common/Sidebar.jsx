@@ -6,9 +6,9 @@ import {
   FiActivity,
   FiBarChart2,
   FiBriefcase,
+  FiCheckSquare,
   FiCpu,
-  FiFileText,
-  FiMessageSquare,
+  FiFileText,  FiMessageSquare,
   FiTrendingUp,
   FiEdit3,
   FiTarget,
@@ -59,6 +59,11 @@ const careerMenu = [
     icon: FiTrendingUp,
     name: "Career Roadmap",
     path: "/career-roadmap",
+  },
+  {
+    icon: FiCheckSquare,
+    name: "Notes & Tasks",
+    path: "/notes",
   },
 ]
 
