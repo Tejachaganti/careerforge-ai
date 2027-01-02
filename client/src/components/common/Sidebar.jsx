@@ -8,7 +8,8 @@ import {
   FiBriefcase,
   FiCheckSquare,
   FiCpu,
-  FiFileText,  FiMessageSquare,
+  FiFileText,
+  FiGlobe,  FiMessageSquare,
   FiTrendingUp,
   FiEdit3,
   FiTarget,
@@ -64,6 +65,11 @@ const careerMenu = [
     icon: FiCheckSquare,
     name: "Notes & Tasks",
     path: "/notes",
+  },
+  {
+    icon: FiGlobe,
+    name: "Communication English",
+    path: "/communication",
   },
 ]
 
