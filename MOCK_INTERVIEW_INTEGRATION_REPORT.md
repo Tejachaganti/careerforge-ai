@@ -155,5 +155,63 @@ An interactive local smoke test was attempted against the existing workspace con
   3. Chrome remote debugging (`DevToolsActivePort` via `chrome://inspect/#remote-debugging`) is not enabled/available for the browser QA agent to drive `http://localhost:5173`.
 
 ### F. Final Readiness Assessment
-**CONDITIONALLY READY for local commit.** All automated backend tests (46/46 mocked/in-memory), frontend unit tests (8/8), ESLint (13 pre-existing errors / 0 new errors), and Vite production build (`dist/`) pass cleanly, and the Vite dev server boots cleanly. Live end-to-end interactive browser, MongoDB persistence, AI evaluation, and rendered `390px` mobile checks remain **NOT VERIFIED** pending local/staging `MONGO_URI`, `OPENROUTER_API_KEY`, and an active browser session. Working tree remains uncommitted and `T:\Projects\careerforge-ai` is untouched.
+**DEPLOYED to Production (`main` @ `d306d960f8c9ea5794640dc4d913863484b778ec`).** All automated backend tests (46/46 mocked/in-memory), frontend unit tests (8/8), ESLint (13 pre-existing errors / 0 new errors), and Vite production build (`dist/`) passed prior to commit and push.
+
+---
+
+## 6. Production Release & Verification Results
+
+### Commit & Push
+- **Commit Hash:** `d306d960f8c9ea5794640dc4d913863484b778ec` (`main`)
+- **Commit Message:** `feat: separate mock interview and introduce learning hub` (34 files staged; unrelated pre-existing untracked audit files `GOOGLE_AUTH_ENHANCEMENT_AUDIT.md` and `PRODUCTION_DEPLOYMENT_CHECKLIST.md` excluded)
+- **GitHub Remote (`origin/main`):** Pushed `92beff9..d306d96` cleanly (`T:\Projects\careerforge-ai` untouched)
+
+### Deployment URLs & HTTP / Bundle Verification
+- **GitHub Deployment Status (`d306d960f8c9ea5794640dc4d913863484b778ec`):** Combined status `success`; Vercel GitHub deployment ID `9023896394` (`Production`) reported `success` (`Deployment has completed`, deployment URL `https://careerforge-efdzb495u-teja-s-projects10.vercel.app`).
+- **Vercel Frontend (`https://careerforge-ai-one.vercel.app/`):**
+  - `GET /` → `200`
+  - `GET /learning-hub` → `200`
+  - `GET /interview-prep` → `200`
+  - `GET /mock-interview` → `200`
+  - Built JS bundle `/assets/index-TJApha-m.js` verified to contain `"Mock Interview Studio"`, `"Learning Hub"`, `/mock-interview`, `/learning-hub`, and `careerforge-ai-kb00.onrender.com`.
+- **Render Backend (`https://careerforge-ai-kb00.onrender.com/`):**
+  - `GET /api/health` → `200 {"status":"ok"}`
+  - `GET /api/auth/google/config` → `200` (`configured: true`)
+  - `GET /api/interview/context` → `401 {"message":"Authentication required"}` (confirmed newly deployed route live after Render rollout)
+  - `POST /api/interview/session` (with `Origin: https://careerforge-ai-one.vercel.app`) → `401 {"message":"Authentication required"}` with `Access-Control-Allow-Origin: https://careerforge-ai-one.vercel.app`
+  - `GET /api/interview/history` → `401 {"message":"Authentication required"}`
+  - `GET /api/interview/performance` → `401 {"message":"Authentication required"}`
+  - Regression checks: `/api/ai/ask`, `/api/notes-tasks`, `/api/communication/scenarios`, `/api/practice/adaptive` all returned `401` when unauthenticated.
+
+### Unverified Production Browser / Authenticated E2E Items
+- **Interactive Chrome Browser & Console Inspection:** **NOT VERIFIED** — The browser QA agent could not connect to Chrome (`DevToolsActivePort` ENOENT at `C:\Users\chaga\AppData\Local\Google\Chrome\User Data\DevToolsActivePort`).
+- **Authenticated Live End-to-End Interview Workflow:** **NOT VERIFIED** in production — No production test user was created, so live production login, `/learning-hub` Question Bank click-through, and live `/mock-interview` session creation, answer submission, AI evaluation, report rendering, and persisted history are **pending manual signed-in user verification** at `https://careerforge-ai-one.vercel.app/`.
+
+---
+
+## 7. Question Bank Investigation & Local Fix (Post-Deploy)
+
+### Diagnosis & Root Cause
+Comparing `LearningHubPage.jsx` against pre-integration commit `92beff96a5a4e78f91ed00b2a4e26a097d1e7530:client/src/pages/InterviewPrepPage.jsx` showed Question Bank JSX, `generateTopicQuestions`, and `exportPdf` matched character-for-character, while live execution in `LearningHubPage.jsx` + `api.js` + `aiController.js` suffered from these failure modes:
+1. **Strict Raw `JSON.parse(response.data.reply)` Failure:** `generateTopicQuestions` called `/api/ai/ask` (a general chat completion endpoint returning raw LLM text) and ran `JSON.parse(response.data.reply)` directly. Any markdown code fences (` ```json ... ``` `), leading prose, `<think>` blocks, or `{ "questions": [...] }` object wrappers threw `SyntaxError` (`"AI returned invalid format."`) or risked `.map` crashes on non-array objects.
+2. **Global 35s Axios Timeout Cutoff (`DEFAULT_API_TIMEOUT_MS = 35000`):** Introduced in `client/src/services/api.js` in commit `92beff9`. Requesting 10 multi-paragraph (250–400 word) answers in one `/api/ai/ask` call frequently exceeds 35s across Render + OpenRouter, aborting with `ECONNABORTED` (`"Failed to generate questions"`).
+3. **No Retry/Fallback UI & State Leaks:** AI timeout/parse failure left `selectedTopic` open with an empty list (`[]`) and only a browser `alert(...)` (no inline error banner, retry button, or offline curated fallback). Quick Preparation Hub cards also left stale `selectedTopic` open when switching back from Mock/Recommended tabs, `jsPDF` `exportPdf` lacked line wrapping on questions/examples/tips and empty guards, and `aiController.askAI` returned generic `500` errors without diagnostic redaction or `503` mapping on missing `OPENROUTER_API_KEY`.
+
+### Files Changed (Uncommitted Local Fix)
+- [`client/src/utils/questionBankHelpers.js`](file:///T:/Projects/careerforge-ai-main/client/src/utils/questionBankHelpers.js) *(new)* — Added `parseTopicQuestionsReply` (strips fences/tags, extracts array/object payloads, normalizes items), `buildCuratedTopicFallback` (curated offline study fallback preserving difficulty/company context), `filterQuestionBankCategories` (matches category names or topics), and `filterTopicQuestionsByDifficulty`.
+- [`client/src/pages/LearningHubPage.jsx`](file:///T:/Projects/careerforge-ai-main/client/src/pages/LearningHubPage.jsx) — Updated `generateTopicQuestions` to use a 90s request timeout (`{ timeout: 90000 }`), concise prompt sizing, `parseTopicQuestionsReply`, inline warning banner + **Retry AI Generation** / **Refresh AI** controls, curated offline fallback when AI fails, wired difficulty filter on loaded topic questions (eliminating pre-existing unused-var lint errors), improved wrapped multi-page PDF export with empty-state guard, and reset `selectedTopic` cleanly from Quick Preparation Hub category shortcuts.
+- [`server/server/controllers/aiController.js`](file:///T:/Projects/careerforge-ai-main/server/server/controllers/aiController.js) — Added `getProviderDiagnostics` + `redactDiagnostic` error logging and `503` status handling for missing `OPENROUTER_API_KEY` in `askAI` while preserving `{ message, reply }` contract.
+- [`client/test/learning-hub-mock-interview.test.mjs`](file:///T:/Projects/careerforge-ai-main/client/test/learning-hub-mock-interview.test.mjs) — Added unit tests for `parseTopicQuestionsReply`, category/topic search filtering, difficulty filtering, and curated fallback generation.
+
+### Verification Results After Fix
+- **Backend Tests (`server/server`: `npm test`)**: **PASS — 46/46 passing across 8 suites**.
+- **Frontend Unit Tests (`client`: `node --test test/google-auth.test.mjs test/learning-hub-mock-interview.test.mjs`)**: **PASS — 9/9 passing**.
+- **Frontend ESLint (`client`: `npm run lint`)**: **9 pre-existing errors, 0 warnings** (`0` errors across `LearningHubPage.jsx`, `questionBankHelpers.js`, `MockInterviewPage.jsx`, `App.jsx`, `Sidebar.jsx`).
+- **Frontend Production Build (`client`: `npm run build`)**: **PASS — built in `832 ms` (`1056` modules transformed)**.
+- **Live Browser Verification**: Not run in Chrome (`DevToolsActivePort` unavailable); `/mock-interview`, `/learning-hub`, and Question Bank interactive UI behavior verified via unit tests, code inspection, and production Vite bundle build.
+
+### Deployment Requirement
+**YES — A new production deployment (commit + push to `main`) IS required** for Vercel (`https://careerforge-ai-one.vercel.app/learning-hub`) and Render (`https://careerforge-ai-kb00.onrender.com`) to receive these Question Bank fixes. Changes remain local and uncommitted awaiting approval.
+
+
 

@@ -8,7 +8,7 @@ const ResumeAnalysis =
 
 const ChatMessage = require('../models/ChatMessage')
 
-const { getProviderDiagnostics } = require("../ai/utils/providerError")
+const { getProviderDiagnostics, redactDiagnostic } = require("../ai/utils/providerError")
 
 let client = null
 
@@ -143,7 +143,12 @@ const reply = await getAIReply([
 
     res.status(200).json({ message, reply })
   } catch (error) {
-    res.status(500).json({ message: error.message })
+    console.error("ASK AI ERROR:", getProviderDiagnostics(error))
+    const safeMessage = redactDiagnostic(error?.message || "Failed to generate AI response.")
+    const status =
+      Number(error?.status || error?.statusCode) ||
+      (/not configured/i.test(safeMessage) ? 503 : 500)
+    res.status(status).json({ message: safeMessage })
   }
 }
 

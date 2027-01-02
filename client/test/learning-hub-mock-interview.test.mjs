@@ -11,6 +11,13 @@ import {
   contextualizeNextQuestion,
   createInterviewContext,
 } from "../src/services/interviewStrategy.js";
+import questionBankData from "../src/data/questionBankData.js";
+import {
+  buildCuratedTopicFallback,
+  filterQuestionBankCategories,
+  filterTopicQuestionsByDifficulty,
+  parseTopicQuestionsReply,
+} from "../src/utils/questionBankHelpers.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientRoot = path.resolve(__dirname, "..");
@@ -97,4 +104,53 @@ test("interviewStrategy extracts topics, avoids duplicate acknowledgements, and 
     questionIndex: 1,
   });
   assert.match(contextual, /Node\.js and Redis/);
+});
+
+test("Question Bank helpers parse fenced/wrapped AI JSON, filter categories/topics/difficulty, and build offline fallback", () => {
+  const fenced = "Here are your questions:\n```json\n" +
+    JSON.stringify([
+      {
+        question: "What is React reconciliation?",
+        difficulty: "Intermediate",
+        answer: "Fiber diffs virtual trees efficiently.",
+        explanation: "Reconciliation minimizes DOM mutations.",
+        example: "Keys track list item identity.",
+        tip: "Mention keys and Fiber scheduling.",
+      },
+      {
+        question: "What is JSX?",
+        difficulty: "Beginner",
+        answer: "Syntactic sugar for React.createElement.",
+        explanation: "Compiled at build time.",
+        example: "<div>Hello</div>",
+        tip: "Keep components readable.",
+      },
+    ]) +
+    "\n```";
+
+  const parsed = parseTopicQuestionsReply(fenced);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].question, "What is React reconciliation?");
+
+  const wrappedObj = parseTopicQuestionsReply(JSON.stringify({ questions: [parsed[0]] }));
+  assert.equal(wrappedObj.length, 1);
+
+  assert.throws(() => parseTopicQuestionsReply("not json at all"), /valid JSON/);
+
+  const filteredByTopic = filterQuestionBankCategories(questionBankData, "Kubernetes");
+  assert.ok(filteredByTopic.some((c) => c.category === "DevOps Engineer"));
+
+  const intermediateOnly = filterTopicQuestionsByDifficulty(parsed, "Intermediate");
+  assert.equal(intermediateOnly.length, 1);
+  assert.equal(intermediateOnly[0].difficulty, "Intermediate");
+
+  const fallback = buildCuratedTopicFallback({
+    category: "Full Stack Developer",
+    topic: "REST APIs",
+    difficulty: "Advanced",
+    company: "Google",
+  });
+  assert.ok(fallback.length >= 4);
+  assert.ok(fallback[0].question.includes("REST APIs"));
+  assert.equal(fallback[0].difficulty, "Advanced");
 });

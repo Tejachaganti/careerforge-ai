@@ -1,12 +1,20 @@
 import jsPDF from "jspdf"
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { FiArrowRight, FiMic } from "react-icons/fi"
+import { FiAlertCircle, FiArrowRight, FiMic, FiRotateCcw } from "react-icons/fi"
+import { useToast } from "../context/ToastContext"
 import api from "../services/api"
 import questionBankData from "../data/questionBankData"
+import {
+  buildCuratedTopicFallback,
+  filterQuestionBankCategories,
+  filterTopicQuestionsByDifficulty,
+  parseTopicQuestionsReply,
+} from "../utils/questionBankHelpers"
 
 function LearningHubPage() {
   const navigate = useNavigate()
+  const { showToast } = useToast()
 
   const [activeTab, setActiveTab] =
     useState("questions")
@@ -20,14 +28,17 @@ function LearningHubPage() {
   const [selectedTopic, setSelectedTopic] =
     useState(null)
 
-  const [openAnswer, setOpenAnswer] =
-    useState(null)
-
   const [topicQuestions, setTopicQuestions] =
     useState([])
 
   const [loadingQuestions, setLoadingQuestions] =
     useState(false)
+
+  const [questionError, setQuestionError] =
+    useState(null)
+
+  const [generationMode, setGenerationMode] =
+    useState("ai")
 
   const [company, setCompany] =
     useState("All")
@@ -39,135 +50,80 @@ function LearningHubPage() {
     useState("All")
 
   const filteredCategories =
-    questionBankData.filter(
-      (category) =>
-        category.category
-          .toLowerCase()
-          .includes(
-            searchTerm.toLowerCase()
-          )
-    )
+    filterQuestionBankCategories(questionBankData, searchTerm)
+
+  const visibleTopicQuestions =
+    filterTopicQuestionsByDifficulty(topicQuestions, difficultyFilter)
 
     const exportPdf = () => {
-
-  const doc = new jsPDF()
-
-  let y = 20
-
-  doc.setFontSize(18)
-  doc.text(
-    "CareerForge AI - Question Bank",
-    20,
-    y
-  )
-
-  y += 15
-
-  doc.setFontSize(12)
-
-  doc.text(
-    `Category: ${selectedCategory?.category}`,
-    20,
-    y
-  )
-
-  y += 10
-
-  doc.text(
-    `Topic: ${selectedTopic}`,
-    20,
-    y
-  )
-
-  y += 15
-
-  topicQuestions.forEach(
-    (item, index) => {
-
-      doc.setFontSize(14)
-
-      doc.text(
-        `${index + 1}. ${item.question}`,
-        20,
-        y
-      )
-
-      y += 8
-
-      doc.setFontSize(11)
-
-      doc.text(
-        `Difficulty: ${item.difficulty}`,
-        20,
-        y
-      )
-
-      y += 8
-
-      const answer =
-        doc.splitTextToSize(
-          `Answer: ${item.answer}`,
-          170
-        )
-
-      doc.text(
-        answer,
-        20,
-        y
-      )
-
-      y += answer.length * 6 + 8
-
-      const explanation =
-        doc.splitTextToSize(
-          `Explanation: ${item.explanation}`,
-          170
-        )
-
-      doc.text(
-        explanation,
-        20,
-        y
-      )
-
-      y += explanation.length * 6 + 8
-
-      if (y > 250) {
-
-        doc.addPage()
-
-        y = 20
-
+      if (!topicQuestions.length) {
+        showToast?.("Generate or select topic questions before exporting PDF.", "info")
+        return
       }
 
+      const doc = new jsPDF()
+      let y = 20
+
+      const ensureSpace = (needed = 24) => {
+        if (y + needed > 275) {
+          doc.addPage()
+          y = 20
+        }
+      }
+
+      const addWrappedBlock = (text, fontSize = 11, gapAfter = 6) => {
+        doc.setFontSize(fontSize)
+        const lines = doc.splitTextToSize(String(text || ""), 170)
+        ensureSpace(lines.length * 5.5 + gapAfter)
+        doc.text(lines, 20, y)
+        y += lines.length * 5.5 + gapAfter
+      }
+
+      doc.setFontSize(18)
+      doc.text("CareerForge AI - Question Bank", 20, y)
+      y += 12
+
+      doc.setFontSize(12)
+      doc.text(`Category: ${selectedCategory?.category || "General"}`, 20, y)
+      y += 8
+      doc.text(`Topic: ${selectedTopic || "Interview Questions"}`, 20, y)
+      y += 8
+      doc.text(`Difficulty: ${difficulty} | Company Focus: ${company}`, 20, y)
+      y += 12
+
+      visibleTopicQuestions.forEach((item, index) => {
+        addWrappedBlock(`${index + 1}. ${item.question}`, 13, 4)
+        addWrappedBlock(`Difficulty: ${item.difficulty}`, 10, 4)
+        addWrappedBlock(`Answer: ${item.answer}`, 11, 5)
+        addWrappedBlock(`Explanation: ${item.explanation}`, 11, 5)
+        if (item.example) {
+          addWrappedBlock(`Real Example: ${item.example}`, 10, 5)
+        }
+        if (item.tip) {
+          addWrappedBlock(`Interview Tip: ${item.tip}`, 10, 8)
+        }
+      })
+
+      const fileSlug = String(selectedTopic || "Question-Bank")
+        .trim()
+        .replace(/[^a-z0-9-_]+/gi, "-")
+      doc.save(`${fileSlug}-Questions.pdf`)
     }
-  )
 
-  doc.save(
-    `${selectedTopic}-Questions.pdf`
-  )
+    const generateTopicQuestions = async (
+      category,
+      topic,
+      selectedCompany = company,
+      selectedDifficulty = difficulty
+    ) => {
+      try {
+        setLoadingQuestions(true)
+        setQuestionError(null)
+        setTopicQuestions([])
+        setDifficultyFilter("All")
 
-}
-
-    const generateTopicQuestions =
-  async (
-    category,
-    topic,
-    company
-  ) => {
-    
-    try {
-
-      setLoadingQuestions(true)
-
-      const token =
-        localStorage.getItem(
-          "careerforge_token"
-        )
-      
-
-      const prompt = `
-Generate 10 interview questions for:
+        const prompt = `
+Generate 8 interview questions for:
 
 Category: ${category}
 Topic: ${topic}
@@ -177,131 +133,70 @@ ${topic === "Group Discussion"
 Special Instructions:
 
 Generate Group Discussion (GD) topics instead of interview questions.
-
-The topics should be:
-- Debate topics
-- Opinion-based topics
-- Current affairs topics
-- Technology topics
-- Workplace discussion topics
-
-Examples:
-- Should AI replace human jobs?
-- Remote Work vs Office Work
-- Impact of Social Media
-- Future of Artificial Intelligence
-- Online Education vs Traditional Education
+Topics should cover Debate, Opinion-based, Current affairs, Technology, and Workplace discussion.
 `
 : ""}
 
-Difficulty: ${difficulty}
-Company:${company}
-Target Audience:
-- Students
-- Freshers
-- Internship Candidates
-- Experienced Professionals
-- Career Switchers
+Difficulty: ${selectedDifficulty}
+Company: ${selectedCompany}
+Target Audience: Students, Freshers, Mid-Level Candidates, and Experienced Professionals
 
 Rules:
+${selectedCompany !== "All"
+? `- Tailor questions commonly asked by ${selectedCompany} and match ${selectedCompany}'s interview style.`
+: "- Generate industry-standard interview questions."}
+- Return ONLY a valid JSON array with NO markdown code fences and NO prose outside JSON.
+- Keep answers detailed, natural, and practical:
+  - Question: 1 concise sentence
+  - Answer: 80-120 words
+  - Explanation: 40-60 words
+  - Real Example: 35-60 words
+  - Interview Tip: 20-35 words
 
-
-If company is not "All":
-
-- Generate questions commonly asked by ${company}.
-- Match the interview style of ${company}.
-- Include company-specific focus areas.
-- Include real interview patterns when possible.
-
-If company is "All":
-
-- Generate industry-standard interview questions.
-
-- Return ONLY valid JSON.
-- Do not return markdown.
-- Do not return explanations outside JSON.
-- Generate professional interview-ready content.
-- Answers should be detailed, meaningful and practical.
-- Answers should sound natural and conversational.
-- Avoid one-line answers.
-- Avoid robotic AI-generated language.
-- Do not assume specific years of experience.
-- Do not assume a specific profession unless required.
-- Answers should be suitable for most candidates.
-- Focus on skills, achievements, learning, teamwork, communication and career growth.
-- For HR questions, generate realistic interview answers.
-- Self-introduction answers should include:
-  - Name (placeholder if unknown)
-  - Education
-  - Skills
-  - Projects or Experience
-  - Career Goals
-
-Length Requirements:
-
-- Question: 1 sentence
-- Answer: 100–200 words
-- Explanation: 50–100 words
-- Real Example: 50–80 words
-- Interview Tip: 30–50 words
-
-Return this format:
-
+Return this exact JSON format:
 [
   {
     "question": "",
-    "difficulty": "",
+    "difficulty": "${selectedDifficulty}",
     "answer": "",
     "explanation": "",
     "example": "",
     "tip": ""
   }
 ]
-
 `
 
-     const response =
-  await api.post(
-    "/ai/ask",
-    { prompt }
-  )
-      try {
+        const response = await api.post(
+          "/ai/ask",
+          { prompt },
+          { timeout: 90000 }
+        )
 
-  const parsed =
-    JSON.parse(
-      response.data.reply
-    )
-
-  setTopicQuestions(parsed)
-
-} catch {
-
-  console.error(
-    "Invalid JSON:",
-    response.data.reply
-  )
-
-  alert(
-    "AI returned invalid format."
-  )
-
-}
-
-    } catch (error) {
-
-      console.error(error)
-
-      alert(
-        "Failed to generate questions"
-      )
-
-    } finally {
-
-      setLoadingQuestions(false)
-
+        const parsed = parseTopicQuestionsReply(response.data?.reply)
+        setTopicQuestions(parsed)
+        setGenerationMode("ai")
+      } catch (error) {
+        const message =
+          error?.response?.data?.message ||
+          error?.message ||
+          "AI question generation unavailable."
+        console.warn("Question Bank AI generation fallback:", message)
+        const fallbackQuestions = buildCuratedTopicFallback({
+          category,
+          topic,
+          difficulty: selectedDifficulty,
+          company: selectedCompany,
+        })
+        setTopicQuestions(fallbackQuestions)
+        setGenerationMode("fallback")
+        setQuestionError(
+          `${message} Showing curated offline study questions for ${topic}.`
+        )
+        showToast?.("Using curated offline study questions while AI is unavailable.", "info")
+      } finally {
+        setLoadingQuestions(false)
+      }
     }
-
-}
   return (
 
     <div className="space-y-8">
@@ -497,7 +392,8 @@ Return this format:
     generateTopicQuestions(
       role,
       "General Interview",
-      company
+      company,
+      difficulty
     )
   }}
   className="cursor-pointer rounded-2xl border p-6 transition hover:border-blue-500 hover:shadow-lg"
@@ -526,7 +422,7 @@ Return this format:
             null
           )
 
-          setOpenAnswer(
+          setQuestionError(
             null
           )
 
@@ -693,13 +589,15 @@ Return this format:
 
       setTopicQuestions([])
 
+      setQuestionError(null)
+
     }}
     className="rounded-lg bg-slate-100 px-4 py-2"
   >
     ← Back
   </button>
 
-  <div className="mt-6 flex items-center justify-between">
+  <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
 
   <div>
 
@@ -712,19 +610,76 @@ Return this format:
     {company === "All"
       ? "Industry Standard Questions"
       : `${company} Focused Questions`}
+    {" · "}Difficulty: {difficulty}
+    {generationMode === "fallback" ? " · Offline Curated Study Mode" : ""}
 
   </p>
 
 </div>
 
-  <button
-    onClick={exportPdf}
-    className="rounded-lg bg-red-600 px-4 py-2 text-white hover:bg-red-700"
-  >
-    📄 Export PDF
-  </button>
+  <div className="flex flex-wrap items-center gap-2">
+    <select
+      aria-label="Filter loaded questions by difficulty"
+      value={difficultyFilter}
+      onChange={(e) => setDifficultyFilter(e.target.value)}
+      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700"
+    >
+      <option value="All">All Difficulties</option>
+      <option value="Beginner">Beginner</option>
+      <option value="Intermediate">Intermediate</option>
+      <option value="Advanced">Advanced</option>
+    </select>
+
+    <button
+      type="button"
+      disabled={loadingQuestions}
+      onClick={() =>
+        generateTopicQuestions(
+          selectedCategory?.category || "Software Engineer",
+          selectedTopic,
+          company,
+          difficulty
+        )
+      }
+      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+    >
+      <FiRotateCcw /> Refresh AI
+    </button>
+
+    <button
+      onClick={exportPdf}
+      disabled={loadingQuestions || visibleTopicQuestions.length === 0}
+      className="rounded-lg bg-red-600 px-4 py-2 text-white hover:bg-red-700 disabled:opacity-50"
+    >
+      📄 Export PDF
+    </button>
+  </div>
 
 </div>
+
+  {questionError && (
+    <div className="mt-4 flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-start gap-2">
+        <FiAlertCircle className="mt-0.5 shrink-0 text-amber-600" />
+        <span>{questionError}</span>
+      </div>
+      <button
+        type="button"
+        disabled={loadingQuestions}
+        onClick={() =>
+          generateTopicQuestions(
+            selectedCategory?.category || "Software Engineer",
+            selectedTopic,
+            company,
+            difficulty
+          )
+        }
+        className="shrink-0 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+      >
+        Retry AI Generation
+      </button>
+    </div>
+  )}
 
   {loadingQuestions ? (
 
@@ -740,7 +695,7 @@ Return this format:
 
     <div className="mt-6 space-y-6">
 
-  {topicQuestions.map(
+  {visibleTopicQuestions.map(
     (item, index) => (
 
     <div
@@ -1120,6 +1075,9 @@ Return this format:
           item.category === "HR Interview"
       )
     )
+    setSelectedTopic(null)
+    setTopicQuestions([])
+    setQuestionError(null)
     setActiveTab("questions")
   }}
   className="cursor-pointer rounded-xl bg-slate-50 p-5 hover:bg-blue-50"
@@ -1141,6 +1099,9 @@ Return this format:
           item.category === "HR Interview"
       )
     )
+    setSelectedTopic(null)
+    setTopicQuestions([])
+    setQuestionError(null)
     setActiveTab("questions")
   }}
   className="cursor-pointer rounded-xl bg-slate-50 p-5 hover:bg-green-50"
@@ -1162,6 +1123,9 @@ Return this format:
           item.category === "HR Interview"
       )
     )
+    setSelectedTopic(null)
+    setTopicQuestions([])
+    setQuestionError(null)
     setActiveTab("questions")
   }}
   className="cursor-pointer rounded-xl bg-slate-50 p-5 hover:bg-orange-50"
