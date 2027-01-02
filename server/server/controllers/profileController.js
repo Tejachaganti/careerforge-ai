@@ -24,8 +24,6 @@ const getProfile =
 
      const saveProfile = async (req, res) => {
   try {
-    console.log("PROFILE SAVE:", req.body)
-
     const profile = await Profile.findOneAndUpdate(
       { userId: req.user._id },
       {
@@ -40,7 +38,7 @@ const getProfile =
 
     res.json(profile)
   } catch (error) {
-  console.error("PROFILE SAVE ERROR:", error)
+  console.error("PROFILE SAVE ERROR:", error.message)
 
   res.status(500).json({
     message: error.message,

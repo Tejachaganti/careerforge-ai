@@ -8,21 +8,31 @@ const ResumeAnalysis =
 
 const ChatMessage = require('../models/ChatMessage')
 
-const client = new OpenAI({
-  apiKey: process.env.OPENROUTER_API_KEY,
-  baseURL: 'https://openrouter.ai/api/v1',
-  defaultHeaders: {
-    'HTTP-Referer': process.env.APP_URL || 'http://localhost:5173',
-    'X-Title': 'CareerForge AI',
-  },
-})
+const { getProviderDiagnostics } = require("../ai/utils/providerError")
 
-const getAIReply = async (messages) => {
+let client = null
+
+const getOpenAIClient = () => {
   if (!process.env.OPENROUTER_API_KEY) {
     throw new Error('OPENROUTER_API_KEY is not configured')
   }
 
-  const completion = await client.chat.completions.create({
+  if (!client) {
+    client = new OpenAI({
+      apiKey: process.env.OPENROUTER_API_KEY,
+      baseURL: 'https://openrouter.ai/api/v1',
+      defaultHeaders: {
+        'HTTP-Referer': process.env.APP_URL || 'http://localhost:5173',
+        'X-Title': 'CareerForge AI',
+      },
+    })
+  }
+
+  return client
+}
+
+const getAIReply = async (messages) => {
+  const completion = await getOpenAIClient().chat.completions.create({
     model: process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini',
     messages,
     temperature: 0.5,
@@ -40,15 +50,6 @@ const askAI = async (req, res) => {
     const uploadedFile =
   req.files?.[0]
 
-console.log(
-  "UPLOADED FILE:",
-  uploadedFile
-)
-console.log("BODY:", req.body)
-console.log(
-  "FILE:",
-  uploadedFile
-)
     if (!prompt || !prompt.trim()) {
       return res.status(400).json({ message: 'Prompt is required' })
     }
@@ -95,15 +96,6 @@ else if (
     `Image Uploaded: ${uploadedFile.originalname}`
 
 }
-console.log(
-  "FILE:",
-  uploadedFile?.originalname
-)
-
-console.log(
-  "CONTENT LENGTH:",
-  fileContent.length
-)
 let aiPrompt = prompt
 
 if (fileContent) {
@@ -166,8 +158,8 @@ const getHistory = async (req, res) => {
   catch (error) {
 
   console.error(
-    "ASK AI ERROR:",
-    error
+    "GET HISTORY ERROR:",
+    getProviderDiagnostics(error)
   )
 
   res.status(500).json({
@@ -436,7 +428,7 @@ await ResumeAnalysis.create({
 
   catch (error) {
 
-    console.error(error)
+    console.error("RESUME ANALYSIS ERROR:", getProviderDiagnostics(error))
 
     res.status(500).json({
 
@@ -457,7 +449,3 @@ module.exports = {
   clearHistory,
   getHistory,
 }
-console.log(
-  "EXPORTING askAI:",
-  typeof askAI
-)

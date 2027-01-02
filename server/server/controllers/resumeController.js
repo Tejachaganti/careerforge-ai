@@ -32,12 +32,6 @@ const getHistory =
  const deleteHistory =
   async (req, res) => {
     try {
-
-      console.log(
-        "DELETE REQUEST:",
-        req.params.id
-      )
-
       await ResumeAnalysis
         .findOneAndDelete({
           _id: req.params.id,
@@ -51,7 +45,7 @@ const getHistory =
 
     } catch (error) {
 
-      console.error(error)
+      console.error("RESUME DELETE ERROR:", error.message)
 
       res.status(500).json({
         message:
