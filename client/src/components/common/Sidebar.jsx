@@ -9,7 +9,9 @@ import {
   FiCheckSquare,
   FiCpu,
   FiFileText,
-  FiGlobe,  FiMessageSquare,
+  FiGlobe,
+  FiLayers,
+  FiMessageSquare,
   FiTrendingUp,
   FiEdit3,
   FiTarget,
@@ -70,6 +72,11 @@ const careerMenu = [
     icon: FiGlobe,
     name: "Communication English",
     path: "/communication",
+  },
+  {
+    icon: FiLayers,
+    name: "Practice Centre",
+    path: "/practice",
   },
 ]
 

@@ -22,6 +22,7 @@ import CoverLetterPage from "./pages/CoverLetterPage";
 import SkillGapAnalyzerPage from "./pages/SkillGapAnalyzerPage";
 import NotesTasksPage from "./pages/NotesTasksPage";
 import CommunicationCoachPage from "./pages/CommunicationCoachPage";
+import PracticeCenterPage from "./pages/PracticeCenterPage";
 
 function App() {
   return (
@@ -111,6 +112,11 @@ function App() {
           <Route
             path="/communication"
             element={<CommunicationCoachPage />}
+          />
+
+          <Route
+            path="/practice"
+            element={<PracticeCenterPage />}
           />
         </Route>
       </Route>
