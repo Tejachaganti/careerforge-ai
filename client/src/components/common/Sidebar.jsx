@@ -5,13 +5,14 @@ import { NavLink } from "react-router-dom"
 import {
   FiActivity,
   FiBarChart2,
+  FiBookOpen,
   FiBriefcase,
   FiCheckSquare,
-  FiCpu,
   FiFileText,
   FiGlobe,
   FiLayers,
   FiMessageSquare,
+  FiMic,
   FiTrendingUp,
   FiEdit3,
   FiTarget,
@@ -54,9 +55,14 @@ const careerMenu = [
     path: "/job-tracker",
   },
   {
-    icon: FiCpu,
-    name: "Interview Prep",
-    path: "/interview-prep",
+    icon: FiMic,
+    name: "Mock Interview",
+    path: "/mock-interview",
+  },
+  {
+    icon: FiBookOpen,
+    name: "Learning Hub",
+    path: "/learning-hub",
   },
   {
     icon: FiTrendingUp,

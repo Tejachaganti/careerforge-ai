@@ -13,7 +13,8 @@ import AIAssistantPage from "./pages/AIAssistantPage";
 import JobTrackerPage from "./pages/JobTrackerPage";
 import ResumeAnalyzerPage from "./pages/ResumeAnalyzerPage";
 import ResumeHistoryPage from "./pages/ResumeHistoryPage";
-import InterviewPrepPage from "./pages/InterviewPrepPage";
+import LearningHubPage from "./pages/LearningHubPage";
+import MockInterviewPage from "./pages/MockInterviewPage";
 import AnalyticsPage from "./pages/AnalyticsPage";
 import ProfilePage from "./pages/ProfilePage";
 import SettingsPage from "./pages/SettingsPage";
@@ -70,8 +71,16 @@ function App() {
           />
 
           <Route
+            path="/learning-hub"
+            element={<LearningHubPage />}
+          />
+          <Route
             path="/interview-prep"
-            element={<InterviewPrepPage />}
+            element={<LearningHubPage />}
+          />
+          <Route
+            path="/mock-interview"
+            element={<MockInterviewPage />}
           />
 
           <Route
