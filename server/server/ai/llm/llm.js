@@ -2,6 +2,7 @@
 
 const OpenAI = require("openai");
 const { buildAIConfig } = require("../config/ai.config");
+const { extractReasoningDetailsText } = require("../utils/responseExtractor");
 
 function normalizeModelName(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -52,19 +53,35 @@ class OpenAICompatibleChatAdapter {
     const completion = await this._sdk.chat.completions.create(payload, {
       signal: options.signal,
     });
+    if (completion?.error) {
+      const err = new Error(completion.error?.message || "OpenRouter returned an embedded provider error.");
+      err.status = Number(completion.error?.code || completion.error?.status || 502) || 502;
+      err.response = { status: err.status, data: { error: completion.error } };
+      throw err;
+    }
     const choice = completion?.choices?.[0];
+    const msg = choice?.message || {};
+    const resolvedReasoning =
+      msg.reasoning_content ||
+      msg.reasoning ||
+      extractReasoningDetailsText(msg.reasoning_details) ||
+      "";
     return {
-      content: choice?.message?.content ?? "",
+      content: msg.content ?? "",
       additional_kwargs: {
         model: completion?.model || this.model,
-        finish_reason: choice?.finish_reason || null,
-        ...(choice?.message?.reasoning_content
-          ? { reasoning_content: choice.message.reasoning_content }
-          : {}),
+        response_id: completion?.id || null,
+        choice_count: Array.isArray(completion?.choices) ? completion.choices.length : 0,
+        finish_reason: choice?.finish_reason ?? choice?.native_finish_reason ?? null,
+        ...(msg.refusal ? { refusal: msg.refusal } : {}),
+        ...(resolvedReasoning ? { reasoning_content: resolvedReasoning } : {}),
+        ...(msg.reasoning ? { reasoning: msg.reasoning } : {}),
       },
       response_metadata: {
         model_name: completion?.model || this.model,
-        finish_reason: choice?.finish_reason || null,
+        response_id: completion?.id || null,
+        choice_count: Array.isArray(completion?.choices) ? completion.choices.length : 0,
+        finish_reason: choice?.finish_reason ?? choice?.native_finish_reason ?? null,
         token_usage: completion?.usage || null,
       },
     };

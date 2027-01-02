@@ -178,6 +178,7 @@ function LearningHubPage() {
           {
             prompt,
             purpose: "question_bank",
+            expectedFormat: "json",
             maxTokens: QUESTION_BANK_MAX_TOKENS,
             timeoutMs: 32000,
             saveHistory: false,

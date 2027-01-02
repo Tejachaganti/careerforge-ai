@@ -133,20 +133,31 @@ function normalizeMessages(input, options) {
 
 function responseText(response) {
   let text = "";
+  const reasoningFallback =
+    typeof response?.additional_kwargs?.reasoning_content === "string" &&
+    response.additional_kwargs.reasoning_content
+      ? response.additional_kwargs.reasoning_content
+      : typeof response?.additional_kwargs?.reasoning === "string" &&
+        response.additional_kwargs.reasoning
+      ? response.additional_kwargs.reasoning
+      : "";
+
   if (typeof response?.content === "string") {
     text = response.content;
   } else if (Array.isArray(response?.content)) {
-    text = response.content.map((part) => (typeof part === "string" ? part : part?.text || "")).join("");
+    text = response.content
+      .map((part) => (typeof part === "string" ? part : part?.text || part?.content || ""))
+      .join("");
   } else if (typeof response?.text === "string") {
     text = response.text;
-  } else if (typeof response?.additional_kwargs?.reasoning_content === "string" && response.additional_kwargs.reasoning_content) {
-    text = response.additional_kwargs.reasoning_content;
+  } else if (reasoningFallback) {
+    text = reasoningFallback;
   } else {
     throw new Error("The AI model returned an unsupported response format.");
   }
 
-  if (!text.trim() && typeof response?.additional_kwargs?.reasoning_content === "string") {
-    text = response.additional_kwargs.reasoning_content;
+  if (!text.trim() && reasoningFallback) {
+    text = reasoningFallback;
   }
 
   let cleaned = text
@@ -155,6 +166,7 @@ function responseText(response) {
     .replace(/\[thinking\][\s\S]*?\[\/thinking\]/gi, "")
     .replace(/\[thought\][\s\S]*?\[\/thought\]/gi, "")
     .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, "")
+    .replace(/<(?:think|thought|reasoning)>[\s\S]*$/i, "")
     .trim();
 
   cleaned = cleaned

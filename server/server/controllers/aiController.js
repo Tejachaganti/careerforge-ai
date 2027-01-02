@@ -14,7 +14,9 @@ const {
   redactDiagnostic,
   toAIProviderError,
 } = require("../ai/utils/providerError")
-const { responseText } = require("../ai/services/aiEngine")
+const {
+  extractOpenRouterCompletion,
+} = require("../ai/utils/responseExtractor")
 
 const DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 const DEFAULT_OPENROUTER_MODEL = "openai/gpt-4o-mini"
@@ -29,6 +31,7 @@ const RETRYABLE_PROVIDER_CODES = new Set([
   "AI_RATE_LIMITED",
   "AI_PROVIDER_UNAVAILABLE",
   "AI_EMPTY_RESPONSE",
+  "AI_TRUNCATED_RESPONSE",
 ])
 const FALLBACK_ELIGIBLE_CODES = new Set([
   "AI_TIMEOUT",
@@ -36,6 +39,7 @@ const FALLBACK_ELIGIBLE_CODES = new Set([
   "AI_PROVIDER_UNAVAILABLE",
   "AI_MODEL_NOT_FOUND",
   "AI_EMPTY_RESPONSE",
+  "AI_TRUNCATED_RESPONSE",
 ])
 
 let cachedClient = null
@@ -175,6 +179,7 @@ const executeAIReply = async (
     signal: externalSignal = null,
     requestId = null,
     purpose = "general",
+    expectedFormat = "text",
   } = {}
 ) => {
   const sdk = getOpenAIClient()
@@ -186,6 +191,12 @@ const executeAIReply = async (
     rawFallback && rawFallback.toLowerCase() !== primaryModel.toLowerCase()
       ? rawFallback
       : null
+  const reasoningEffort = String(process.env.AI_REASONING_EFFORT || "low").trim().toLowerCase()
+  const supportsReasoningEffort =
+    Boolean(reasoningEffort) &&
+    reasoningEffort !== "none" &&
+    reasoningEffort !== "off" &&
+    (process.env.OPENROUTER_BASE_URL || DEFAULT_OPENROUTER_BASE_URL).includes("openrouter.ai")
 
   const startAt = Date.now()
   const deadlineAt = startAt + timeoutMs
@@ -213,22 +224,28 @@ const executeAIReply = async (
       }
     }
 
+    const invokeChatCompletion = async (withReasoningEffort) => {
+      const payload = {
+        model: modelName,
+        messages,
+        temperature,
+        max_tokens: maxTokens,
+        ...(withReasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
+      }
+
+      if (typeof sdk.chat.completions.create.withResponse === "function") {
+        // Not all SDK versions/mocks implement .withResponse(); handle standard create()
+      }
+
+      return sdk.chat.completions.create(payload, {
+        signal: attemptController.signal,
+        timeout: budgetMs,
+        maxRetries: 0,
+      })
+    }
+
     let timer = null
     try {
-      const completionPromise = sdk.chat.completions.create(
-        {
-          model: modelName,
-          messages,
-          temperature,
-          max_tokens: maxTokens,
-        },
-        {
-          signal: attemptController.signal,
-          timeout: budgetMs,
-          maxRetries: 0,
-        }
-      )
-
       const timeoutPromise = new Promise((_, reject) => {
         timer = setTimeout(() => {
           timedOut = true
@@ -244,43 +261,66 @@ const executeAIReply = async (
         timer.unref?.()
       })
 
-      const completion = await Promise.race([completionPromise, timeoutPromise])
-      const choice = completion?.choices?.[0]
-      const extracted = responseText({
-        content: choice?.message?.content ?? "",
-        additional_kwargs: choice?.message?.reasoning_content
-          ? { reasoning_content: choice.message.reasoning_content }
-          : undefined,
-      })
-
-      if (!extracted || !extracted.trim()) {
-        const emptyErr = new Error("The AI provider returned an empty response.")
-        emptyErr.code = "AI_EMPTY_RESPONSE"
-        emptyErr.status = 502
-        throw new AIProviderError("AI_EMPTY_RESPONSE", emptyErr.message, 502, emptyErr, {
-          retryable: true,
-          providerStatus: 502,
-          providerCode: "empty_response",
-        })
+      let completion
+      try {
+        completion = await Promise.race([
+          invokeChatCompletion(supportsReasoningEffort),
+          timeoutPromise,
+        ])
+      } catch (firstErr) {
+        const errStatus = Number(firstErr?.status || firstErr?.statusCode || firstErr?.response?.status || 0)
+        const errMsg = String(firstErr?.message || firstErr?.error?.message || "").toLowerCase()
+        if (
+          supportsReasoningEffort &&
+          !timedOut &&
+          !abortedByExternal &&
+          errStatus === 400 &&
+          /reasoning|unrecognized|unknown|unsupported/.test(errMsg)
+        ) {
+          completion = await Promise.race([
+            invokeChatCompletion(false),
+            timeoutPromise,
+          ])
+        } else {
+          throw firstErr
+        }
       }
 
+      const extractedResult = extractOpenRouterCompletion(completion, {
+        expectedFormat,
+        fallbackModelName: modelName,
+        httpStatus: 200,
+      })
+
       const elapsedMs = Date.now() - attemptStart
+      const respDiag = extractedResult.diagnostics
       attempts.push({
-        model: completion?.model || modelName,
+        model: respDiag.model || modelName,
         ms: elapsedMs,
+        httpStatus: respDiag.httpStatus,
+        responseId: respDiag.responseId,
+        choiceCount: respDiag.choiceCount,
+        finishReason: respDiag.finishReason,
+        contentLength: respDiag.contentLength,
+        reasoningLength: respDiag.reasoningLength,
+        source: extractedResult.source,
+        fallbackExtracted: extractedResult.fallbackExtracted,
         outcome: "success",
-        finishReason: choice?.finish_reason || null,
       })
 
       return {
-        reply: extracted.trim(),
-        modelUsed: completion?.model || modelName,
+        reply: extractedResult.text,
+        modelUsed: respDiag.model || modelName,
         fallbackUsed,
         retried,
+        source: extractedResult.source,
+        fallbackExtracted: extractedResult.fallbackExtracted,
+        truncated: extractedResult.truncated,
         providerMs: Date.now() - startAt,
         attemptCount: attempts.length,
         attempts,
-        finishReason: choice?.finish_reason || null,
+        finishReason: respDiag.finishReason,
+        responseDiagnostics: respDiag,
         usage: completion?.usage || null,
       }
     } catch (error) {
@@ -314,9 +354,36 @@ const executeAIReply = async (
         ? normalizedErr
         : toAIProviderError(normalizedErr)
 
+      if (error?.responseDiagnostics && !mappedErr.responseDiagnostics) {
+        mappedErr.responseDiagnostics = error.responseDiagnostics
+      }
+      if (!mappedErr.responseDiagnostics) {
+        const httpStatus = Number(error?.status || error?.statusCode || error?.response?.status || mappedErr.providerStatus || 0) || null
+        mappedErr.responseDiagnostics = {
+          httpStatus,
+          responseId: error?.headers?.["x-request-id"] || error?.response?.headers?.["x-request-id"] || null,
+          model: modelName,
+          choiceCount: 0,
+          finishReason: null,
+          contentLength: 0,
+          reasoningLength: 0,
+          refusalLength: 0,
+          providerErrorCode: mappedErr.providerCode || mappedErr.code || null,
+          providerErrorMessage: mappedErr.safeDetails || redactDiagnostic(mappedErr.message),
+          usage: null,
+        }
+      }
+
       attempts.push({
-        model: modelName,
+        model: mappedErr.responseDiagnostics.model || modelName,
         ms: elapsedMs,
+        httpStatus: mappedErr.responseDiagnostics.httpStatus,
+        responseId: mappedErr.responseDiagnostics.responseId,
+        choiceCount: mappedErr.responseDiagnostics.choiceCount,
+        finishReason: mappedErr.responseDiagnostics.finishReason,
+        contentLength: mappedErr.responseDiagnostics.contentLength,
+        reasoningLength: mappedErr.responseDiagnostics.reasoningLength,
+        providerErrorCode: mappedErr.responseDiagnostics.providerErrorCode,
         outcome: mappedErr.code,
         providerStatus: mappedErr.providerStatus,
       })
@@ -496,6 +563,10 @@ Return a professional analysis.
         signal: controller.signal,
         requestId,
         purpose,
+        expectedFormat:
+          req.body?.expectedFormat === "json" || purpose === "question_bank"
+            ? "json"
+            : "text",
       }
     )
 
@@ -521,12 +592,21 @@ Return a professional analysis.
     console.info("[AI_ASK] completed", {
       requestId,
       purpose,
-      modelUsed: providerMeta.modelUsed,
+      model: providerMeta.modelUsed,
+      httpStatus: providerMeta.responseDiagnostics?.httpStatus ?? 200,
+      responseId: providerMeta.responseDiagnostics?.responseId ?? null,
+      choiceCount: providerMeta.responseDiagnostics?.choiceCount ?? 1,
+      finishReason: providerMeta.finishReason,
+      contentLength: providerMeta.responseDiagnostics?.contentLength ?? providerMeta.reply.length,
+      reasoningLength: providerMeta.responseDiagnostics?.reasoningLength ?? 0,
+      source: providerMeta.source,
+      fallbackExtracted: providerMeta.fallbackExtracted,
+      truncated: providerMeta.truncated,
       fallbackUsed: providerMeta.fallbackUsed,
       retried: providerMeta.retried,
       attemptCount: providerMeta.attemptCount,
-      finishReason: providerMeta.finishReason,
       usage: providerMeta.usage || null,
+      durationMs: totalMs,
       timings,
       saveHistory,
     })
@@ -544,6 +624,10 @@ Return a professional analysis.
         fallbackUsed: providerMeta.fallbackUsed,
         attemptCount: providerMeta.attemptCount,
         finishReason: providerMeta.finishReason,
+        source: providerMeta.source,
+        fallbackExtracted: providerMeta.fallbackExtracted,
+        truncated: providerMeta.truncated,
+        responseDiagnostics: providerMeta.responseDiagnostics || null,
         usage: providerMeta.usage || null,
         timings,
       },
@@ -554,7 +638,7 @@ Return a professional analysis.
       console.info("[AI_ASK] client_aborted", {
         requestId,
         purpose,
-        totalMs,
+        durationMs: totalMs,
         attempts: error?.attempts || [],
       })
       return
@@ -567,6 +651,7 @@ Return a professional analysis.
         : error instanceof AIProviderError
         ? error
         : toAIProviderError(error)
+    const respDiag = error?.responseDiagnostics || mapped?.responseDiagnostics || null
     const errorCode = mapped?.code || diag.code || "AI_PROVIDER_ERROR"
     const errorSource = classifyErrorSource(mapped)
     const safeMessage = redactDiagnostic(
@@ -580,19 +665,34 @@ Return a professional analysis.
         : Number(mapped?.status || error?.status || error?.statusCode) || 500
     const status = rawStatus === 401 ? 502 : rawStatus
 
+    const modelId =
+      respDiag?.model ||
+      error?.model ||
+      process.env.OPENROUTER_MODEL ||
+      DEFAULT_OPENROUTER_MODEL
+    const providerErrorCode = respDiag?.providerErrorCode || diag.providerCode || null
+    const providerErrorMessage =
+      respDiag?.providerErrorMessage || diag.safeDetails || null
+
     console.error("[AI_ASK] failed", {
       requestId,
       purpose,
       status,
       errorCode,
       errorSource,
-      providerStatus: diag.providerStatus,
-      providerCode: diag.providerCode,
-      safeDetails: diag.safeDetails,
+      model: modelId,
+      httpStatus: respDiag?.httpStatus ?? diag.providerStatus ?? status,
+      responseId: respDiag?.responseId ?? null,
+      choiceCount: respDiag?.choiceCount ?? 0,
+      finishReason: respDiag?.finishReason ?? null,
+      contentLength: respDiag?.contentLength ?? 0,
+      reasoningLength: respDiag?.reasoningLength ?? 0,
+      providerErrorCode,
+      providerErrorMessage,
       attemptCount: Array.isArray(error?.attempts) ? error.attempts.length : 0,
       attempts: error?.attempts || [],
       providerMs: error?.providerMs ?? null,
-      totalMs,
+      durationMs: totalMs,
     })
 
     const retryAfterSeconds =
@@ -612,7 +712,15 @@ Return a professional analysis.
       ...(retryAfterSeconds ? { retryAfterSeconds } : {}),
       ...(requestId ? { requestId } : {}),
       diagnostics: {
-        model: error?.model || process.env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL,
+        model: modelId,
+        httpStatus: respDiag?.httpStatus ?? diag.providerStatus ?? status,
+        responseId: respDiag?.responseId ?? null,
+        choiceCount: respDiag?.choiceCount ?? 0,
+        finishReason: respDiag?.finishReason ?? null,
+        contentLength: respDiag?.contentLength ?? 0,
+        reasoningLength: respDiag?.reasoningLength ?? 0,
+        providerErrorCode,
+        providerErrorMessage,
         providerStatus: diag.providerStatus,
         providerMs: error?.providerMs ?? null,
         totalMs,

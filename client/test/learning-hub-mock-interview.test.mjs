@@ -162,7 +162,7 @@ test("Question Bank helpers parse fenced/wrapped AI JSON, filter categories/topi
 
 test("Question Bank prompt batching, failure classification, duplicate-safe merging, and retry wiring work cleanly", () => {
   assert.equal(QUESTION_BANK_BATCH_SIZE, 4);
-  assert.equal(QUESTION_BANK_MAX_TOKENS, 1200);
+  assert.equal(QUESTION_BANK_MAX_TOKENS, 1800);
 
   const prompt = buildQuestionBankPrompt({
     category: "Full Stack Developer",
@@ -184,11 +184,19 @@ test("Question Bank prompt batching, failure classification, duplicate-safe merg
   assert.equal(merged.length, 3);
   assert.equal(merged[2].question, "How does useEffect cleanup work?");
 
-  // Distinct classification between browser timeout, OpenRouter timeout, 429, 5xx, and invalid AI response
+  // Distinct classification between browser timeout, OpenRouter timeout, truncated, policy, 429, 5xx, and invalid AI response
   assert.equal(classifyApiFailure({ code: "ECONNABORTED" }).kind, "frontend_timeout");
   assert.equal(
     classifyApiFailure({ response: { status: 408, data: { code: "AI_TIMEOUT", message: "Timed out" } } }).kind,
     "provider_timeout"
+  );
+  assert.equal(
+    classifyApiFailure({ response: { status: 502, data: { code: "AI_TRUNCATED_RESPONSE", message: "Truncated" } } }).kind,
+    "provider_truncated"
+  );
+  assert.equal(
+    classifyApiFailure({ response: { status: 422, data: { code: "AI_CONTENT_FILTERED", message: "Filtered" } } }).kind,
+    "provider_policy"
   );
   assert.equal(
     classifyApiFailure({
@@ -214,6 +222,7 @@ test("Question Bank prompt batching, failure classification, duplicate-safe merg
   );
   assert.match(learningHubSource, /timeoutMs:\s*32000/);
   assert.match(learningHubSource, /timeout:\s*45000/);
+  assert.match(learningHubSource, /expectedFormat:\s*"json"/);
   assert.match(learningHubSource, /new AbortController\(\)/);
   assert.match(learningHubSource, /activeQuestionRequestRef/);
   assert.match(learningHubSource, /Retry AI Generation/);

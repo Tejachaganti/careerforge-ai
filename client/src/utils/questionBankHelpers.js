@@ -1,5 +1,5 @@
 export const QUESTION_BANK_BATCH_SIZE = 4;
-export const QUESTION_BANK_MAX_TOKENS = 1200;
+export const QUESTION_BANK_MAX_TOKENS = 1800;
 
 export function buildQuestionBankPrompt({
   category = "Software Engineer",

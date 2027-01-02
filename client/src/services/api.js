@@ -122,6 +122,26 @@ export function classifyApiFailure(error) {
     };
   }
 
+  if (code === "AI_TRUNCATED_RESPONSE") {
+    return {
+      kind: "provider_truncated",
+      label: "AI Response Truncated",
+      message: serverMessage,
+      retryable: true,
+      requestId: data.requestId || null,
+    };
+  }
+
+  if (code === "AI_CONTENT_REFUSED" || code === "AI_CONTENT_FILTERED") {
+    return {
+      kind: "provider_policy",
+      label: "AI Content Policy",
+      message: serverMessage,
+      retryable: false,
+      requestId: data.requestId || null,
+    };
+  }
+
   return {
     kind: "provider_error",
     label: status >= 500 ? "AI Provider Unavailable" : "AI Request Error",
